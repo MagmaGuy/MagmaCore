@@ -24,9 +24,23 @@ public final class EnchantmentInputs implements Listener {
     public static final ScriptHook CHAT = new ScriptHook("on_chat");
     public static final ScriptHook SNEAK = new ScriptHook("on_sneak");
     public static final ScriptHook PROJECTILE_LAUNCH = new ScriptHook("on_projectile_launch");
+    /**
+     * A worn item was put on, or was already on when the player joined, respawned, changed world or the effect
+     * reloaded. The activation lasts while the item stays in that armor slot (see {@link WornEffects}).
+     */
+    public static final ScriptHook EQUIP = new ScriptHook("on_equip");
+    /**
+     * An empty main hand swung at the air, or right-clicked a block that does nothing when clicked. Delivered to the
+     * items in the armor slots, so a worn item can carry a power.
+     */
+    public static final ScriptHook EMPTY_HAND_CLICK = new ScriptHook("on_empty_hand_click");
     public static final Set<ScriptHook> HOOKS = Set.of(ATTACK, PROJECTILE_HIT, TAKE_DAMAGE,
             RIGHT_CLICK, LEFT_CLICK, SHIFT_RIGHT_CLICK, SHIFT_LEFT_CLICK, BREAK_BLOCK, CHAT, SNEAK, PROJECTILE_LAUNCH,
-            ScriptHook.ON_TICK, ScriptHook.ON_ZONE_ENTER, ScriptHook.ON_ZONE_LEAVE);
+            EQUIP, EMPTY_HAND_CLICK, ScriptHook.ON_TICK, ScriptHook.ON_ZONE_ENTER, ScriptHook.ON_ZONE_LEAVE);
+    /** Source fact marking an {@link #EQUIP} activation, which always ends when its item leaves the slot. */
+    static final String WORN_FACT = "worn";
+    /** A worn effect lasts while its item is worn; this only satisfies the positive lifetime every action has. */
+    static final long WORN_LIFETIME = Long.MAX_VALUE / 2;
     private static final String SHOT = "nightbreak_enchantment_shot";
     private static final String SET_SHOT = "nightbreak_enchantment_set_shot";
     private static final String EXPLICIT_DAMAGE = "nightbreak_enchantment_explicit_damage";
@@ -47,7 +61,7 @@ public final class EnchantmentInputs implements Listener {
 
     static boolean isInteraction(ScriptHook hook) {
         return hook.equals(RIGHT_CLICK) || hook.equals(LEFT_CLICK)
-                || hook.equals(SHIFT_RIGHT_CLICK) || hook.equals(SHIFT_LEFT_CLICK);
+                || hook.equals(SHIFT_RIGHT_CLICK) || hook.equals(SHIFT_LEFT_CLICK) || hook.equals(EMPTY_HAND_CLICK);
     }
 
     public static Map<String,Object> copySnapshot(Map<String,Object> snapshot) { return EnchantmentValues.copy(snapshot); }
@@ -185,6 +199,30 @@ public final class EnchantmentInputs implements Listener {
 
     /** Called after the base action succeeds. A stale or failed optional effect cannot replay the base action. */
     public static boolean dispatch(Plugin owner, Map<String,Object> captured, ScriptHook hook, LivingEntity target, String stage) {
+        return dispatch(owner, captured, hook, target, stage, false);
+    }
+
+    /**
+     * Starts each worn effect of one armor piece. The activation lasts while the piece stays in its slot, whatever
+     * lifetime_ticks says (that limits the effect's other inputs); starting it again replaces the one already running.
+     */
+    static void dispatchWorn(Plugin owner, Map<String, Object> captured, String stage) {
+        if (captured.isEmpty()) return;
+        Map<String, Object> source = new LinkedHashMap<>(captured);
+        Map<String, Object> facts = new LinkedHashMap<>(EnchantmentValues.copy((Map<?, ?>) captured.get("facts")));
+        facts.put(WORN_FACT, true);
+        source.put("facts", facts);
+        dispatch(owner, source, EQUIP, null, stage, true);
+    }
+
+    /** Captures one armor slot for a worn effect, or an empty map when it carries no effect for that slot. */
+    static Map<String, Object> captureWorn(Player actor, EnchantmentDefinition.Slot slot) {
+        int index = inventoryIndex(actor, slot);
+        return capture(actor, actor.getInventory().getItem(index), slot, index, null, "", UUID.randomUUID());
+    }
+
+    private static boolean dispatch(Plugin owner, Map<String,Object> captured, ScriptHook hook, LivingEntity target,
+                                    String stage, boolean worn) {
         EnchantmentProviders.requireServerThread();
         if (captured.isEmpty()) return false;
         boolean cancelled = false;
@@ -200,7 +238,7 @@ public final class EnchantmentInputs implements Listener {
                 Object authoredLifetime = resolved.definition().parametersAt(level).get("lifetime_ticks");
                 // Numeric-only definitions never need an activation. A one-tick probe is rejected by
                 // the provider before allocation when the requested action hook is absent.
-                long lifetime = authoredLifetime == null ? 1 : lifetime(authoredLifetime);
+                long lifetime = worn ? WORN_LIFETIME : authoredLifetime == null ? 1 : lifetime(authoredLifetime);
                 var source = new EnchantmentActions.Source((UUID) snapshot.get("attack"), (UUID) snapshot.get("actor"),
                         (UUID) snapshot.get("world"), lifetime, EnchantmentValues.copy((Map<?,?>) snapshot.get("facts")));
                 var action = EnchantmentActions.begin(resolved, level, source, hook);
@@ -472,10 +510,32 @@ public final class EnchantmentInputs implements Listener {
         // Worn sets are not tied to a hand; answer the main-hand event only, so one click runs them once.
         if (event.getHand() == EquipmentSlot.HAND)
             cancelled |= dispatchSets(plugin, player, hook, null, () -> UUID.randomUUID().toString(), Map.of());
+        if (emptyHandClick(event)) {
+            // The client sends nothing for an empty hand right-clicking the air, so a swing stands in for it.
+            for (var slot : ARMOR)
+                cancelled |= fire(player, player.getInventory().getItem(inventoryIndex(player, slot)), slot,
+                        inventoryIndex(player, slot), EMPTY_HAND_CLICK, null);
+            cancelled |= dispatchSets(plugin, player, EMPTY_HAND_CLICK, null, () -> UUID.randomUUID().toString(), Map.of());
+        }
         if (cancelled) {
             event.setUseItemInHand(Event.Result.DENY);
             event.setUseInteractedBlock(Event.Result.DENY);
         }
+    }
+
+    static final List<EnchantmentDefinition.Slot> ARMOR = List.of(EnchantmentDefinition.Slot.HEAD,
+            EnchantmentDefinition.Slot.CHEST, EnchantmentDefinition.Slot.LEGS, EnchantmentDefinition.Slot.FEET);
+
+    /**
+     * An empty main hand swinging at nothing (Spigot reports left-click air only when the swing hits no block or
+     * mob), or right-clicking a block that does nothing when clicked, so doors and chests still just open.
+     */
+    private static boolean emptyHandClick(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND || event.getItem() != null
+                || !event.getPlayer().getInventory().getItemInMainHand().getType().isAir()) return false;
+        if (event.getAction() == org.bukkit.event.block.Action.LEFT_CLICK_AIR) return true;
+        return event.getAction() == org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK && event.getClickedBlock() != null
+                && !event.getClickedBlock().getType().isInteractable();
     }
 
     @EventHandler public void quit(PlayerQuitEvent event) {

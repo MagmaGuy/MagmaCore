@@ -38,6 +38,7 @@ final class EnchantmentActionExecutor implements Listener, AutoCloseable {
     private final Set<String> capabilities;
     private final EnchantmentInputs inputs;
     private final ItemSetRefresher setLore;
+    private final WornEffects worn;
     private final EnchantmentProviders.Handler domainHandler;
     // The owning plugin's say over who may run its actions; checked at start and on every owner check.
     private final Predicate<LivingEntity> actorPermitted;
@@ -65,6 +66,8 @@ final class EnchantmentActionExecutor implements Listener, AutoCloseable {
         Bukkit.getPluginManager().registerEvents(inputs, plugin);
         setLore = new ItemSetRefresher(plugin, catalog.namespace());
         Bukkit.getPluginManager().registerEvents(setLore, plugin);
+        worn = new WornEffects(plugin, catalog.namespace());
+        Bukkit.getPluginManager().registerEvents(worn, plugin);
     }
 
     Map<String, Object> evaluate(Map<String, Object> request) {
@@ -101,6 +104,12 @@ final class EnchantmentActionExecutor implements Listener, AutoCloseable {
                 lifetime, EnchantmentValues.copy(facts));
         Running running = new Running(UUID.randomUUID().toString(), definition, level, source);
         if (!running.isScriptOwnerActive()) return response(EnchantmentActions.Status.UNAVAILABLE);
+        // A worn effect runs once per piece: starting it again (a reload, a new input owner) replaces the old one.
+        if (running.worn)
+            for (Running previous : new ArrayList<>(active.values()))
+                if (previous.worn && previous.definition.id().equals(id) && previous.source.actor().equals(source.actor())
+                        && java.util.Objects.equals(previous.source.facts().get("inventory_slot"), facts.get("inventory_slot")))
+                    previous.instance.shutdown();
         running.instance = new ScriptInstance(script, running);
         active.put(running.token, running);
         try {
@@ -171,6 +180,8 @@ final class EnchantmentActionExecutor implements Listener, AutoCloseable {
         HandlerList.unregisterAll(this);
         HandlerList.unregisterAll(inputs);
         HandlerList.unregisterAll(setLore);
+        HandlerList.unregisterAll(worn);
+        worn.close();
         stopAll();
         if (projectiles != null) projectiles.close();
         if (nativeProjectiles != null) nativeProjectiles.close();
@@ -223,6 +234,7 @@ final class EnchantmentActionExecutor implements Listener, AutoCloseable {
         // Every piece of an item set; unequipping any of them ends a stop_on_unequip set action.
         final List<EnchantmentItemAccess> pieces;
         final boolean stopOnUnequip;
+        final boolean worn;
         final Map<UUID, OwnedEntityState> gravity = new HashMap<>();
         final Map<String, OwnedEntityState> potions = new HashMap<>();
         final Map<UUID, Entity> ownedEntities = new HashMap<>();
@@ -247,7 +259,9 @@ final class EnchantmentActionExecutor implements Listener, AutoCloseable {
             Object unequip = definition.parametersAt(level).get("stop_on_unequip");
             if (unequip != null && !(unequip instanceof Boolean))
                 throw new IllegalArgumentException("stop_on_unequip must be a boolean");
-            stopOnUnequip = Boolean.TRUE.equals(unequip);
+            worn = Boolean.TRUE.equals(facts.get(EnchantmentInputs.WORN_FACT));
+            // A worn effect is the item being worn, so it always ends when the item leaves its slot.
+            stopOnUnequip = worn || Boolean.TRUE.equals(unequip);
         }
         /** Scripts opt into removal only after using the ordinary world spawn operation. */
         boolean ownEntity(Entity entity) {
