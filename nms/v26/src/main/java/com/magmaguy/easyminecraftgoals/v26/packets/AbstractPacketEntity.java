@@ -296,6 +296,8 @@ public abstract class AbstractPacketEntity<T extends Entity> implements PacketEn
 
     //Teleports - affects all viewers
     public void teleport(Location location) {
+        // The server refuses a non-finite position and logs it; the entity stays where it was.
+        if (!com.magmaguy.easyminecraftgoals.internal.FinitePosition.isFinite(location)) return;
         applyDeferredPosition();
         entity.teleportTo(location.getX(), location.getY(), location.getZ());
         applyRotation(location);
@@ -345,6 +347,7 @@ public abstract class AbstractPacketEntity<T extends Entity> implements PacketEn
 
     @Override
     public void teleport(Location location, com.magmaguy.easyminecraftgoals.internal.AbstractPacketBundle bundle) {
+        if (!com.magmaguy.easyminecraftgoals.internal.FinitePosition.isFinite(location)) return;
         if (bundle == null) {
             teleport(location);
             return;
@@ -361,6 +364,7 @@ public abstract class AbstractPacketEntity<T extends Entity> implements PacketEn
     }
 
     public Packet<?> generateMovePacket(Location location) {
+        if (!com.magmaguy.easyminecraftgoals.internal.FinitePosition.isFinite(location)) return null;
         applyDeferredPosition();
         // Display.setPos rebuilds bounding/culling boxes even when only rotation
         // changed. Width/height changes refresh display culling independently.
@@ -380,6 +384,7 @@ public abstract class AbstractPacketEntity<T extends Entity> implements PacketEn
     }
 
     public void move(Location location) {
+        if (!com.magmaguy.easyminecraftgoals.internal.FinitePosition.isFinite(location)) return;
         sendPacketsToAll(generateMovePacket(location), generateHeadRotationPacket());
     }
 

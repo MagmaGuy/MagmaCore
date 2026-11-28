@@ -277,6 +277,8 @@ public abstract class AbstractPacketEntity<T extends Entity> implements PacketEn
 
     //Teleports - affects all viewers
     public void teleport(Location location) {
+        // The server refuses a non-finite position and logs it; the entity stays where it was.
+        if (!com.magmaguy.easyminecraftgoals.internal.FinitePosition.isFinite(location)) return;
         applyDeferredPosition();
         entity.teleportTo(location.getX(), location.getY(), location.getZ());
         applyRotation(location);
@@ -324,6 +326,7 @@ public abstract class AbstractPacketEntity<T extends Entity> implements PacketEn
 
     // Also update generateMovePacket to ensure yaw is handled correctly
     public Packet<?> generateMovePacket(Location location) {
+        if (!com.magmaguy.easyminecraftgoals.internal.FinitePosition.isFinite(location)) return null;
         applyDeferredPosition();
         // Initial viewer admission needs the latest pose even before packets have recipients.
         entity.setPos(location.getX(), location.getY(), location.getZ());
@@ -336,6 +339,7 @@ public abstract class AbstractPacketEntity<T extends Entity> implements PacketEn
     }
 
     public void move(Location location) {
+        if (!com.magmaguy.easyminecraftgoals.internal.FinitePosition.isFinite(location)) return;
         sendPacketsToAll(generateMovePacket(location), generateHeadRotationPacket());
     }
 

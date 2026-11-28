@@ -90,6 +90,8 @@ public class FakeTextImpl implements FakeText, TrackedPacketEntity {
     @Override
     public void displayTo(Player player) {
         if (player == null) return;
+        // Text built at a non-finite place has no position to show yet; a finite teleport gives it one.
+        if (!com.magmaguy.easyminecraftgoals.internal.FinitePosition.isFinite(location)) return;
 
         UUID uuid = player.getUniqueId();
 
@@ -145,6 +147,7 @@ public class FakeTextImpl implements FakeText, TrackedPacketEntity {
 
     @Override
     public void teleport(Location location) {
+        if (!com.magmaguy.easyminecraftgoals.internal.FinitePosition.isFinite(location)) return;
         this.location = location.clone();
         for (PacketEntityInterface entity : playerEntities.values()) {
             entity.teleport(location);

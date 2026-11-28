@@ -70,6 +70,8 @@ public class FakeTextImpl implements FakeText, TrackedPacketEntity {
     @Override
     public void displayTo(Player player) {
         if (player == null) return;
+        // Text built at a non-finite place has no position to show yet; a finite teleport gives it one.
+        if (!com.magmaguy.easyminecraftgoals.internal.FinitePosition.isFinite(location)) return;
         UUID uuid = player.getUniqueId();
         if (playerEntities.containsKey(uuid)) return;
         boolean isBedrock = BedrockChecker.isBedrock(player);
@@ -86,7 +88,7 @@ public class FakeTextImpl implements FakeText, TrackedPacketEntity {
     @Override public void displayTo(UUID uuid) { Player p = Bukkit.getPlayer(uuid); if (p != null) displayTo(p); }
     @Override public void hideFrom(Player player) { if (player != null) hideFrom(player.getUniqueId()); }
     @Override public void hideFrom(UUID uuid) { PacketEntityInterface e = playerEntities.remove(uuid); if (e != null) e.remove(); bedrockPlayers.remove(uuid); }
-    @Override public void teleport(Location loc) { this.location = loc.clone(); for (PacketEntityInterface e : playerEntities.values()) e.teleport(loc); }
+    @Override public void teleport(Location loc) { if (!com.magmaguy.easyminecraftgoals.internal.FinitePosition.isFinite(loc)) return; this.location = loc.clone(); for (PacketEntityInterface e : playerEntities.values()) e.teleport(loc); }
     @Override public Location getLocation() { return location.clone(); }
     @Override public void remove() { for (PacketEntityInterface e : playerEntities.values()) e.remove(); playerEntities.clear(); bedrockPlayers.clear(); removeCallbacks.forEach(Runnable::run); }
     @Override public boolean hasViewers() { return !playerEntities.isEmpty(); }
