@@ -7,6 +7,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.luaj.vm2.Globals;
+import org.luaj.vm2.LuaError;
 import org.luaj.vm2.LuaString;
 import org.luaj.vm2.LuaTable;
 import org.luaj.vm2.LuaValue;
@@ -135,6 +136,16 @@ public final class LuaEnvironmentFactory {
             }
         });
         em.set("location", location);
+        em.set("player_data", playerDataTable());
+
+        LuaTable time = new LuaTable();
+        time.set("now", new VarArgFunction() {
+            @Override
+            public Varargs invoke(Varargs args) {
+                return LuaValue.valueOf((double) ScriptPlayerData.nowSeconds());
+            }
+        });
+        em.set("time", time);
 
         globals.set("em", em);
         LuaMindLibrary.install(globals);
@@ -182,6 +193,80 @@ public final class LuaEnvironmentFactory {
             return Bukkit.getPlayer(UUID.fromString(id.tojstring()));
         } catch (IllegalArgumentException notAUuid) {
             return null;
+        }
+    }
+
+    /**
+     * {@code em.player_data}: values a script keeps on a player, shared by every script of this plugin. A script
+     * bug (a bad key, a table as value, a lifetime out of range) raises a Lua error; an offline player or a full
+     * space is an ordinary outcome and returns false with a reason.
+     */
+    private static LuaTable playerDataTable() {
+        LuaTable table = new LuaTable();
+        table.set("get", new VarArgFunction() {
+            @Override
+            public Varargs invoke(Varargs args) {
+                String key = args.checkjstring(2);
+                return playerData(() -> {
+                    Player player = onlinePlayer(args.arg1());
+                    Object value = player == null ? null : ScriptPlayerData.get(player, key);
+                    if (value instanceof String text) return LuaValue.valueOf(text);
+                    if (value instanceof Double number) return LuaValue.valueOf(number);
+                    if (value instanceof Boolean flag) return LuaValue.valueOf(flag);
+                    return LuaValue.NIL;
+                });
+            }
+        });
+        table.set("set", new VarArgFunction() {
+            @Override
+            public Varargs invoke(Varargs args) {
+                String key = args.checkjstring(2);
+                LuaValue given = args.arg(3);
+                // isnumber() and isstring() also accept each other's values, so the type decides.
+                Object value = switch (given.type()) {
+                    case LuaValue.TNIL -> null;
+                    case LuaValue.TBOOLEAN -> given.toboolean();
+                    case LuaValue.TNUMBER -> given.todouble();
+                    case LuaValue.TSTRING -> given.tojstring();
+                    default -> throw new LuaError("em.player_data.set stores a string, a number or a boolean, got a "
+                            + given.typename());
+                };
+                double ttl = args.optdouble(4, ScriptPlayerData.DEFAULT_TTL_SECONDS);
+                if (!(ttl >= 1 && ttl <= ScriptPlayerData.MAX_TTL_SECONDS))
+                    throw new LuaError("em.player_data.set lifetime must be between 1 and "
+                            + ScriptPlayerData.MAX_TTL_SECONDS + " seconds, got " + ttl);
+                return playerData(() -> {
+                    Player player = onlinePlayer(args.arg1());
+                    if (player == null) return LuaValue.varargsOf(LuaValue.FALSE, LuaValue.valueOf("offline"));
+                    if (value == null) {
+                        ScriptPlayerData.remove(player, key);
+                        return LuaValue.TRUE;
+                    }
+                    return ScriptPlayerData.set(player, key, value, (long) Math.ceil(ttl))
+                            == ScriptPlayerData.WriteResult.STORED
+                            ? LuaValue.TRUE : LuaValue.varargsOf(LuaValue.FALSE, LuaValue.valueOf("full"));
+                });
+            }
+        });
+        table.set("remove", new VarArgFunction() {
+            @Override
+            public Varargs invoke(Varargs args) {
+                String key = args.checkjstring(2);
+                return playerData(() -> {
+                    Player player = onlinePlayer(args.arg1());
+                    return LuaValue.valueOf(player != null && ScriptPlayerData.remove(player, key));
+                });
+            }
+        });
+        return table;
+    }
+
+    /** Reports the store's refusals as Lua errors, which carry the script's name and line. */
+    private static Varargs playerData(java.util.function.Supplier<Varargs> call) {
+        try {
+            return call.get();
+        } catch (IllegalArgumentException | IllegalStateException refusal) {
+            throw new LuaError(refusal.getMessage());
         }
     }
 

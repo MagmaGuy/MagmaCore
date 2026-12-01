@@ -23,6 +23,7 @@ import com.magmaguy.magmacore.nightbreak.NightbreakLogoutMessages;
 import com.magmaguy.magmacore.nightbreak.NightbreakPluginSpec;
 import com.magmaguy.magmacore.nightbreak.NightbreakPluginStateRegistry;
 import com.magmaguy.magmacore.nightbreak.NightbreakPluginUpdater;
+import com.magmaguy.magmacore.scripting.ScriptPlayerData;
 import com.magmaguy.magmacore.scripting.tables.LuaPlayerUITable;
 import com.magmaguy.magmacore.thirdparty.CustomBiomeCompatibility;
 import com.magmaguy.magmacore.util.Logger;
@@ -91,6 +92,7 @@ public final class MagmaCore {
         //Register listeners
         if (plugin == null) return;
         PluginInitializationManager.onEnable(plugin);
+        ScriptPlayerData.enable(plugin);
         if (!listenerRegistrations.add(plugin.getName())) return;
         Bukkit.getPluginManager().registerEvents(new SetupMenu.SetupMenuListeners(), plugin);
         Bukkit.getPluginManager().registerEvents(new AdvancedMenuHandler.AdvancedMenuListeners(), plugin);
@@ -138,6 +140,7 @@ public final class MagmaCore {
         TemporaryBlockManager.shutdown();
         NamedDeathLogFilter.shutdown();
         LuaPlayerUITable.shutdown();
+        ScriptPlayerData.shutdown();
     }
 
     public static void shutdown(JavaPlugin plugin) {
@@ -179,6 +182,8 @@ public final class MagmaCore {
                                            Consumer<PluginInitializationContext> syncInitialization,
                                            Runnable onSuccess,
                                            Consumer<Throwable> onFailure) {
+        // Not every consumer calls onEnable(JavaPlugin); every one that runs scripts starts here.
+        ScriptPlayerData.enable(plugin);
         PluginInitializationManager.run(plugin, config, context -> {
             OutdatedConfigurationArchive.archiveFor(plugin);
             asyncInitialization.accept(context);
