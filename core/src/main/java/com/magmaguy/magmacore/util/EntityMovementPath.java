@@ -21,7 +21,35 @@ public final class EntityMovementPath {
         return inspect(entity, destination) == Status.CLEAR;
     }
 
+    /**
+     * Collision check alone, without the claim guard. For a caller that moves an entity within the terrain
+     * it already stands in, such as a block regrowing under it, where nothing is pulled out of a protected area.
+     */
+    public static boolean isClearIgnoringProtection(Entity entity, Location destination) {
+        return inspect(entity, destination, false) == Status.CLEAR;
+    }
+
+    /**
+     * Whether the entity's body would overlap no solid block at the destination. Inspects no path to it and
+     * no protection, so a caller uses it only where the entity already belongs in that column.
+     */
+    public static boolean fitsAt(Entity entity, Location destination) {
+        if (entity == null || !entity.isValid() || entity.isDead() || destination == null) return false;
+        World world = entity.getWorld();
+        if (!world.equals(destination.getWorld())) return false;
+        Vector offset = destination.toVector().subtract(entity.getLocation().toVector());
+        if (!Double.isFinite(offset.length())) return false;
+        BoundingBox end = entity.getBoundingBox().shift(offset);
+        if (end.getMinY() < world.getMinHeight() || end.getMaxY() > world.getMaxHeight()
+                || !world.getWorldBorder().isInside(destination)) return false;
+        return inspectVolume(world, end.expand(-1.0E-5D), null) == Status.CLEAR;
+    }
+
     public static Status inspect(Entity entity, Location destination) {
+        return inspect(entity, destination, true);
+    }
+
+    private static Status inspect(Entity entity, Location destination, boolean guardProtection) {
         if (entity == null || !entity.isValid() || entity.isDead() || destination == null) return Status.UNAVAILABLE;
         World world = entity.getWorld();
         if (!world.equals(destination.getWorld())) return Status.UNAVAILABLE;
@@ -40,7 +68,7 @@ public final class EntityMovementPath {
         Vector step = offset.clone().multiply(1D / steps);
         // Build protection does not forbid player travel, including grappling inside dungeons.
         // Keep the claim guard for pulls that could remove mobs from protected areas.
-        boolean checkProtection = !(entity instanceof Player);
+        boolean checkProtection = guardProtection && !(entity instanceof Player);
         // Consecutive swept boxes overlap, so the same cell comes up in several steps. A cell that was
         // protected ends the inspection, so every cell seen again is one already found unprotected.
         java.util.Set<Long> unprotected = checkProtection ? new java.util.HashSet<>() : null;
