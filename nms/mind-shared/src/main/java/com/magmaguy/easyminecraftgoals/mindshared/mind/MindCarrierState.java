@@ -29,6 +29,7 @@ final class MindCarrierState {
     private static final NamespacedKey SWIM_WAVE_TICKS = new NamespacedKey("magmacore", "mind_swim_wave_ticks");
     private static final NamespacedKey BREATHES_UNDERWATER = new NamespacedKey("magmacore", "mind_breathes_underwater");
     private static final NamespacedKey SWIM_SPEED = new NamespacedKey("magmacore", "mind_swim_speed");
+    private static final NamespacedKey PREFERS_WATER = new NamespacedKey("magmacore", "mind_prefers_water");
     private static final NamespacedKey OWNER = new NamespacedKey("magmacore", "mind_owner");
     private static final NamespacedKey PROGRAM = new NamespacedKey("magmacore", "mind_program");
     private static final NamespacedKey REVISION = new NamespacedKey("magmacore", "mind_revision");
@@ -57,6 +58,8 @@ final class MindCarrierState {
         if (profile.swimSpeed() != MindBodyProfile.DEFAULT_SWIM_SPEED)
             data.set(SWIM_SPEED, PersistentDataType.DOUBLE, profile.swimSpeed());
         else data.remove(SWIM_SPEED);
+        if (profile.prefersWater()) data.remove(PREFERS_WATER);
+        else data.set(PREFERS_WATER, PersistentDataType.BYTE, (byte) 0);
     }
 
     static boolean isMarked(LivingEntity entity) {
@@ -143,6 +146,7 @@ final class MindCarrierState {
             Integer waveTicks = data.get(SWIM_WAVE_TICKS, PersistentDataType.INTEGER);
             Byte breathes = data.get(BREATHES_UNDERWATER, PersistentDataType.BYTE);
             Double swimSpeed = data.get(SWIM_SPEED, PersistentDataType.DOUBLE);
+            Byte prefersWater = data.get(PREFERS_WATER, PersistentDataType.BYTE);
             return new MindBodyProfile(
                     MindBodyLocomotion.valueOf(locomotion),
                     scale,
@@ -152,7 +156,8 @@ final class MindCarrierState {
                             ? com.magmaguy.magmacore.ai.MindSwimWave.NONE
                             : new com.magmaguy.magmacore.ai.MindSwimWave(waveHeight, waveTicks),
                     breathes != null && breathes != 0,
-                    swimSpeed == null ? MindBodyProfile.DEFAULT_SWIM_SPEED : swimSpeed);
+                    swimSpeed == null ? MindBodyProfile.DEFAULT_SWIM_SPEED : swimSpeed,
+                    prefersWater == null || prefersWater != 0);
         } catch (IllegalArgumentException exception) {
             throw new IllegalStateException("MagmaCore mind carrier has an invalid body profile", exception);
         }

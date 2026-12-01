@@ -60,4 +60,27 @@ class MindBodyProfileTest {
         assertTrue(profile.breathesUnderwater());
         assertEquals(WAVE, profile.swimWave());
     }
+
+    @Test
+    void aBodysPathsFavourWaterAsVanillasDoUnlessItsProfileSaysOtherwise() {
+        MindBodyProfile profile = new MindBodyProfile(MindBodyLocomotion.AMPHIBIOUS, 1D, true, "minecraft:horse");
+        assertTrue(profile.prefersWater());
+        assertTrue(new MindBodyProfile(MindBodyLocomotion.AMPHIBIOUS, 1D, true, "minecraft:horse", WAVE, true, 3D)
+                .prefersWater());
+        assertFalse(profile.withPrefersWater(false).prefersWater());
+    }
+
+    @Test
+    void walkingAsReadilyAsSwimmingAndTheRestOfTheProfileSurviveEachOther() {
+        MindBodyProfile even = new MindBodyProfile(MindBodyLocomotion.AMPHIBIOUS, 2D, false, "minecraft:horse")
+                .withPrefersWater(false);
+        MindBodyProfile changed = even.withSwimWave(WAVE).withBreathesUnderwater(true).withSwimSpeed(3D);
+        assertFalse(changed.prefersWater());
+        MindBodyProfile back = changed.withPrefersWater(true);
+        assertEquals(WAVE, back.swimWave());
+        assertTrue(back.breathesUnderwater());
+        assertEquals(3D, back.swimSpeed());
+        assertEquals(2D, back.uniformScale());
+        assertEquals("minecraft:horse", back.carrierType());
+    }
 }

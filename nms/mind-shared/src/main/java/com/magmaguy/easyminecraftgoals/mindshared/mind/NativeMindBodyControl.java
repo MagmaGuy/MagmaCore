@@ -480,7 +480,9 @@ final class NativeMindBodyControl implements NativeMindBodyDriver {
                 yield navigation;
             }
             case AMPHIBIOUS -> {
-                AmphibiousPathNavigation navigation = new AmphibiousPathNavigation(mob, level);
+                AmphibiousPathNavigation navigation = profile.prefersWater()
+                        ? new AmphibiousPathNavigation(mob, level)
+                        : new NativeMindEvenAmphibiousNavigation(mob, level);
                 navigation.setCanFloat(true);
                 yield navigation;
             }
