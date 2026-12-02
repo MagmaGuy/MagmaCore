@@ -62,15 +62,15 @@ public final class NightbreakPluginUpdater {
             "that. Downloaded plugin and content updates are used after the server",
             "restarts, unless",
             NightbreakPluginHotSwap.APPLY_MODE_CONFIG_PATH + " applies plugin updates sooner.",
-            "Automatic plugin downloads require a valid account token and an active supporter",
-            "Patreon membership. Leave this false if you prefer to use the in-game update button.");
+            "Automatic plugin downloads require a valid account token and an active subscription,",
+            "on Nightbreak or on Patreon. Leave this false if you prefer to use the in-game update button.");
     private static final List<String> RESTART_ONLY_AUTO_DOWNLOAD_CONFIG_COMMENTS = List.of(
             "When true, this plugin automatically downloads available plugin updates",
             "and content update files shortly after startup and every 24 hours after",
             "that. Downloaded plugin and content updates are used after the server",
             "restarts.",
-            "Automatic plugin downloads require a valid account token and an active supporter",
-            "Patreon membership. Leave this false if you prefer to use the in-game update button.");
+            "Automatic plugin downloads require a valid account token and an active subscription,",
+            "on Nightbreak or on Patreon. Leave this false if you prefer to use the in-game update button.");
     private static final Map<String, PluginUpdateCheck> CACHED_UPDATE_CHECKS = new ConcurrentHashMap<>();
     private static final Map<String, Long> CACHED_UPDATE_CHECK_TIMES = new ConcurrentHashMap<>();
     private static final Set<String> RUNNING_UPDATE_CHECKS = ConcurrentHashMap.newKeySet();

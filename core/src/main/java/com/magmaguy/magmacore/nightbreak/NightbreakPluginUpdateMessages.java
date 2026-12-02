@@ -144,7 +144,7 @@ final class NightbreakPluginUpdateMessages {
                                      NightbreakPluginUpdater.PluginUpdateDownload result) {
         sendSeparator(sender);
         Logger.sendSimpleMessage(sender, "&eThe server declined the automatic plugin update for &f" + spec.displayName() + "&e.");
-        Logger.sendSimpleMessage(sender, "&7In-game plugin updates require an active supporter Patreon membership.");
+        Logger.sendSimpleMessage(sender, "&7In-game plugin updates need an active subscription, on Nightbreak or on Patreon.");
         if (result.detail() != null && !result.detail().isBlank()) {
             Logger.sendSimpleMessage(sender, "&8Remote says: &7" + result.detail());
         }
