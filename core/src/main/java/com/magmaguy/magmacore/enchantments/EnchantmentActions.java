@@ -115,6 +115,7 @@ public final class EnchantmentActions {
         private final String token;
         private boolean closed;
         private boolean cancelledInput;
+        private Double damageOverride;
 
         private Action(EnchantmentProviders.Provider provider, String token) {
             this.provider = provider;
@@ -134,9 +135,16 @@ public final class EnchantmentActions {
         /** Cancellation requested synchronously by the most recently dispatched input. */
         public boolean cancelledInput() { return cancelledInput; }
 
+        /**
+         * The damage the most recently dispatched {@link EnchantmentInputs#BEFORE_TAKE_DAMAGE} input set for its
+         * hit, or null when its script left the damage alone.
+         */
+        public Double damageOverride() { return damageOverride; }
+
         private Status dispatch(String stage, ScriptHook hook, UUID target, boolean finalStage) {
             EnchantmentProviders.requireServerThread();
             cancelledInput = false;
+            damageOverride = null;
             if (closed) return Status.UNAVAILABLE;
             Objects.requireNonNull(hook, "hook");
             if (stage == null || stage.isBlank()) throw new IllegalArgumentException("Missing stage identity");
@@ -144,6 +152,8 @@ public final class EnchantmentActions {
                     Map.of("kind", CAPABILITY, "operation", "dispatch", "token", token,
                             "stage", stage, "hook", hook.getKey(), "target", target == null ? "" : target.toString(), "final", finalStage));
             cancelledInput = Boolean.TRUE.equals(result.payload().get("cancelled"));
+            if (result.payload().get("damage") instanceof Double damage && Double.isFinite(damage) && damage >= 0)
+                damageOverride = damage;
             return status(result);
         }
 

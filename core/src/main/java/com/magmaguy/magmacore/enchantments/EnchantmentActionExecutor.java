@@ -149,20 +149,75 @@ final class EnchantmentActionExecutor implements Listener, AutoCloseable {
         if (!running.delivered.add(stage + "/" + hook.getKey())) return response(EnchantmentActions.Status.DUPLICATE);
         running.finalStage = finalStage;
         running.target = entity instanceof LivingEntity living ? living : null;
-        InputEvent input = EnchantmentInputs.isInteraction(hook) ? new InputEvent() : null;
+        InputEvent input = hook.equals(EnchantmentInputs.BEFORE_TAKE_DAMAGE)
+                ? IncomingDamage.read(running.source.facts().get(EnchantmentInputs.DAMAGE_FACT))
+                : EnchantmentInputs.isInteraction(hook) ? new InputEvent() : null;
+        // A hit whose facts did not arrive whole is not offered to the script: it could not answer it.
+        if (hook.equals(EnchantmentInputs.BEFORE_TAKE_DAMAGE) && input == null)
+            return response(EnchantmentActions.Status.INVALID);
         running.instance.handleEvent(hook, input, running.target, (LivingEntity) running.getBukkitEntity());
         if (running.finalStage && !running.instance.hasOwnedWorkExcept(running.guardTask)) running.instance.shutdown();
-        return Map.of("status", (running.failed ? EnchantmentActions.Status.FAILED : EnchantmentActions.Status.OK).name(),
-                "cancelled", input != null && input.isCancelled());
+        Map<String, Object> answer = new HashMap<>();
+        answer.put("status", (running.failed ? EnchantmentActions.Status.FAILED : EnchantmentActions.Status.OK).name());
+        answer.put("cancelled", input != null && input.isCancelled());
+        // A script that failed part-way leaves the hit as it was.
+        if (input instanceof IncomingDamage hit && hit.changed && !running.failed) answer.put("damage", hit.damage);
+        return Map.copyOf(answer);
     }
 
     /** Local event table; only its synchronous cancellation result crosses the provider boundary. */
-    private static final class InputEvent extends org.bukkit.event.Event implements org.bukkit.event.Cancellable {
+    private static class InputEvent extends org.bukkit.event.Event implements org.bukkit.event.Cancellable {
         private static final HandlerList HANDLERS = new HandlerList();
         private boolean cancelled;
         @Override public boolean isCancelled() { return cancelled; }
         @Override public void setCancelled(boolean value) { cancelled = value; }
         @Override public HandlerList getHandlers() { return HANDLERS; }
+    }
+
+    /**
+     * The hit of {@link EnchantmentInputs#BEFORE_TAKE_DAMAGE} as its script sees it, read from the facts the input
+     * owner captured. Besides cancelling, the script may set the damage; only that number and the cancellation go
+     * back to the input owner, which holds the real event.
+     */
+    private static final class IncomingDamage extends InputEvent implements com.magmaguy.magmacore.scripting.ScriptEventFields {
+        private final double health;
+        private final String cause;
+        private double damage;
+        private boolean changed;
+
+        private IncomingDamage(double damage, double health, String cause) {
+            this.damage = damage;
+            this.health = health;
+            this.cause = cause;
+        }
+
+        static IncomingDamage read(Object facts) {
+            if (!(facts instanceof Map<?, ?> hit) || !(hit.get("amount") instanceof Double amount)
+                    || !(hit.get("health") instanceof Double health) || !(hit.get("cause") instanceof String cause)
+                    || !Double.isFinite(amount) || amount < 0 || !Double.isFinite(health)) return null;
+            return new IncomingDamage(amount, health, cause);
+        }
+
+        @Override public void fill(LuaTable event) {
+            show(event);
+            event.set("health", LuaValue.valueOf(health));
+            event.set("cause", LuaValue.valueOf(cause));
+            event.set("set_damage", LuaTableSupport.tableMethod(event, args -> {
+                double amount = args.checkdouble(1);
+                if (!Double.isFinite(amount) || amount < 0)
+                    throw new IllegalArgumentException("set_damage needs a number of 0 or more");
+                damage = amount;
+                changed = true;
+                show(event);
+                return LuaValue.NIL;
+            }));
+        }
+
+        /** The damage as it stands now, and whether it would kill. */
+        private void show(LuaTable event) {
+            event.set("damage", LuaValue.valueOf(damage));
+            event.set("is_lethal", LuaValue.valueOf(damage >= health));
+        }
     }
 
     void reload(EnchantmentCatalog candidate) {

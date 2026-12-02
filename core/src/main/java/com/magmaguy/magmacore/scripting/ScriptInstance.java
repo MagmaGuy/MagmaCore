@@ -852,6 +852,7 @@ public class ScriptInstance {
         if (currentEventActor != null) {
             eventTable.set("player", LuaLivingEntityTable.build(currentEventActor));
         }
+        if (currentEvent instanceof ScriptEventFields fields) fields.fill(eventTable);
         return eventTable;
     }
 

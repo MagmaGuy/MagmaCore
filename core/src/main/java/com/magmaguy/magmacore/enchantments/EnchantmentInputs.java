@@ -16,6 +16,13 @@ public final class EnchantmentInputs implements Listener {
     public static final ScriptHook ATTACK = new ScriptHook("on_attack_entity");
     public static final ScriptHook PROJECTILE_HIT = new ScriptHook("on_projectile_hit");
     public static final ScriptHook TAKE_DAMAGE = new ScriptHook("on_take_damage");
+    /**
+     * A hit is about to land on the wearer, with its damage settled by every plugin that listens below
+     * {@link EventPriority#HIGHEST} (EliteMobs sets what an elite deals at NORMAL). The script may cancel it or set
+     * its damage through {@code context.event}; {@code context.target} is the attacker, for items as for sets.
+     * {@link #TAKE_DAMAGE} still follows for a hit that lands.
+     */
+    public static final ScriptHook BEFORE_TAKE_DAMAGE = new ScriptHook("on_before_take_damage");
     public static final ScriptHook RIGHT_CLICK = new ScriptHook("on_right_click");
     public static final ScriptHook LEFT_CLICK = new ScriptHook("on_left_click");
     public static final ScriptHook SHIFT_RIGHT_CLICK = new ScriptHook("on_shift_right_click");
@@ -34,11 +41,13 @@ public final class EnchantmentInputs implements Listener {
      * items in the armor slots, so a worn item can carry a power.
      */
     public static final ScriptHook EMPTY_HAND_CLICK = new ScriptHook("on_empty_hand_click");
-    public static final Set<ScriptHook> HOOKS = Set.of(ATTACK, PROJECTILE_HIT, TAKE_DAMAGE,
+    public static final Set<ScriptHook> HOOKS = Set.of(ATTACK, PROJECTILE_HIT, TAKE_DAMAGE, BEFORE_TAKE_DAMAGE,
             RIGHT_CLICK, LEFT_CLICK, SHIFT_RIGHT_CLICK, SHIFT_LEFT_CLICK, BREAK_BLOCK, CHAT, SNEAK, PROJECTILE_LAUNCH,
             EQUIP, EMPTY_HAND_CLICK, ScriptHook.ON_TICK, ScriptHook.ON_ZONE_ENTER, ScriptHook.ON_ZONE_LEAVE);
     /** Source fact marking an {@link #EQUIP} activation, which always ends when its item leaves the slot. */
     static final String WORN_FACT = "worn";
+    /** Source fact holding the hit of a {@link #BEFORE_TAKE_DAMAGE} input: amount, health and cause. */
+    static final String DAMAGE_FACT = "damage";
     /** A worn effect lasts while its item is worn; this only satisfies the positive lifetime every action has. */
     static final long WORN_LIFETIME = Long.MAX_VALUE / 2;
     private static final String SHOT = "nightbreak_enchantment_shot";
@@ -223,11 +232,21 @@ public final class EnchantmentInputs implements Listener {
 
     private static boolean dispatch(Plugin owner, Map<String,Object> captured, ScriptHook hook, LivingEntity target,
                                     String stage, boolean worn) {
+        return dispatch(owner, captured, hook, target, stage, worn, null);
+    }
+
+    /**
+     * With a {@code hit}, each effect is told the hit as the effects before it left it and answers it in turn; once
+     * one cancels the hit the rest are not asked.
+     */
+    private static boolean dispatch(Plugin owner, Map<String,Object> captured, ScriptHook hook, LivingEntity target,
+                                    String stage, boolean worn, Hit hit) {
         EnchantmentProviders.requireServerThread();
         if (captured.isEmpty()) return false;
         boolean cancelled = false;
         Map<String,Object> snapshot = EnchantmentValues.copy(captured);
         for (Object raw : (List<?>) snapshot.get("effects")) {
+            if (hit != null && hit.over()) break;
             Map<?,?> effect = (Map<?,?>) raw;
             String id = (String) effect.get("id");
             try {
@@ -239,12 +258,18 @@ public final class EnchantmentInputs implements Listener {
                 // Numeric-only definitions never need an activation. A one-tick probe is rejected by
                 // the provider before allocation when the requested action hook is absent.
                 long lifetime = worn ? WORN_LIFETIME : authoredLifetime == null ? 1 : lifetime(authoredLifetime);
+                Map<String, Object> facts = EnchantmentValues.copy((Map<?,?>) snapshot.get("facts"));
+                if (hit != null) {
+                    facts = new LinkedHashMap<>(facts);
+                    facts.put(DAMAGE_FACT, hit.facts());
+                }
                 var source = new EnchantmentActions.Source((UUID) snapshot.get("attack"), (UUID) snapshot.get("actor"),
-                        (UUID) snapshot.get("world"), lifetime, EnchantmentValues.copy((Map<?,?>) snapshot.get("facts")));
+                        (UUID) snapshot.get("world"), lifetime, facts);
                 var action = EnchantmentActions.begin(resolved, level, source, hook);
                 if (action != null) {
                     action.dispatchFinal(stage, hook, target == null ? null : target.getUniqueId());
                     cancelled |= action.cancelledInput();
+                    if (hit != null) hit.answer(action);
                 }
             } catch (RuntimeException failure) {
                 owner.getLogger().warning("Optional enchantment " + id + " failed for attack "
@@ -271,6 +296,12 @@ public final class EnchantmentInputs implements Listener {
     /** The stage is only built once a complete set is worn, so inputs without sets skip the random id. */
     private static boolean dispatchSets(Plugin owner, Player actor, ScriptHook hook, LivingEntity target,
                                         java.util.function.Supplier<String> stageSupplier, Map<String, Object> inputFacts) {
+        return dispatchSets(owner, actor, hook, target, stageSupplier, inputFacts, null);
+    }
+
+    private static boolean dispatchSets(Plugin owner, Player actor, ScriptHook hook, LivingEntity target,
+                                        java.util.function.Supplier<String> stageSupplier, Map<String, Object> inputFacts,
+                                        Hit hit) {
         EnchantmentProviders.requireServerThread();
         // Read the sets from the worn stacks first and detach copies only when a set is complete: reading
         // never changes a stack, and nothing runs between the two reads, so the copies hold the same items.
@@ -288,6 +319,7 @@ public final class EnchantmentInputs implements Listener {
         Map<String, Object> providers = null;
         boolean cancelled = false;
         for (var active : sets) {
+            if (hit != null && hit.over()) break;
             var resolved = active.resolved();
             if (!resolved.provider().capabilities().contains(EnchantmentActions.CAPABILITY)) continue;
             try {
@@ -309,7 +341,7 @@ public final class EnchantmentInputs implements Listener {
                         "generation", resolved.provider().generation(), "revision", resolved.provider().revision());
                 cancelled |= dispatch(owner, Map.of("attack", attack, "actor", actor.getUniqueId(),
                         "world", actor.getWorld().getUID(), "facts", facts, "effects", List.of(effect)),
-                        hook, target, stage + "/" + active.id());
+                        hook, target, stage + "/" + active.id(), false, hit);
             } catch (RuntimeException failure) {
                 owner.getLogger().warning("Item set " + active.id() + " failed for " + actor.getName() + ": " + failure.getMessage());
             }
@@ -484,14 +516,88 @@ public final class EnchantmentInputs implements Listener {
             fire(player, inventory.getItem(index), slot, index, TAKE_DAMAGE, null);
         }
         // Sets also see who hit them, so a bonus can answer the attacker.
+        dispatchSets(plugin, player, TAKE_DAMAGE, attacker(event, player), () -> UUID.randomUUID().toString(), Map.of());
+    }
+
+    /** The living thing behind a hit on the player: the one that struck or shot, never the player. */
+    private static LivingEntity attacker(EntityDamageEvent event, Player player) {
         LivingEntity attacker = null;
         if (event instanceof EntityDamageByEntityEvent byEntity) {
             if (byEntity.getDamager() instanceof LivingEntity living) attacker = living;
             else if (byEntity.getDamager() instanceof Projectile projectile
                     && projectile.getShooter() instanceof LivingEntity shooter) attacker = shooter;
         }
-        if (attacker == player) attacker = null;
-        dispatchSets(plugin, player, TAKE_DAMAGE, attacker, () -> UUID.randomUUID().toString(), Map.of());
+        return attacker == player ? null : attacker;
+    }
+
+    /**
+     * {@link #BEFORE_TAKE_DAMAGE}: the held and worn items answer the hit in slot order, then the complete sets.
+     * Each sees the hit as the ones before it left it. At HIGHEST the damage other plugins set is in, and nothing
+     * that only watches (MONITOR, where {@link #damaged} runs) has seen the hit yet.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void beforeDamage(EntityDamageEvent event) {
+        if (event.getClass() != EntityDamageEvent.class && event.getClass() != EntityDamageByEntityEvent.class
+                && event.getClass() != EntityDamageByBlockEvent.class) return;
+        if (event.getFinalDamage() <= 0 || !(event.getEntity() instanceof Player player) || !elected()) return;
+        LivingEntity attacker = attacker(event, player);
+        // An attacker that is gone would make the provider refuse the input, and the script could not answer the hit.
+        if (attacker != null && (!attacker.isValid() || attacker.isDead() || attacker.getWorld() != player.getWorld()))
+            attacker = null;
+        Hit hit = new Hit(event, player);
+        InputFacts inputFacts = new InputFacts(player);
+        for (var slot : EnchantmentDefinition.Slot.values()) {
+            if (hit.over()) return;
+            int index = inventoryIndex(player, slot);
+            ItemStack item = player.getInventory().getItem(index);
+            if (!mayCarryEnchantments(item)) continue;
+            try {
+                UUID id = UUID.randomUUID();
+                dispatch(plugin, capture(player, item, slot, index, null, "", id, inputFacts), BEFORE_TAKE_DAMAGE,
+                        attacker, id.toString(), false, hit);
+            } catch (RuntimeException invalid) { warn(player, invalid); }
+        }
+        if (!hit.over())
+            dispatchSets(plugin, player, BEFORE_TAKE_DAMAGE, attacker, () -> UUID.randomUUID().toString(), Map.of(), hit);
+    }
+
+    /** A hit on its way to a player, as the scripts of {@link #BEFORE_TAKE_DAMAGE} are told it and answer it. */
+    private static final class Hit {
+        private final EntityDamageEvent event;
+        private final Player player;
+
+        private Hit(EntityDamageEvent event, Player player) {
+            this.event = event;
+            this.player = player;
+        }
+
+        /** Whether a script cancelled the hit, so no other is asked. */
+        private boolean over() { return event.isCancelled(); }
+
+        /** The health the hit takes as it stands, the health the player has, and what caused it. */
+        private Map<String, Object> facts() {
+            return Map.of("amount", Math.max(0, event.getFinalDamage()), "health", player.getHealth(),
+                    "cause", event.getCause().name().toLowerCase(Locale.ROOT));
+        }
+
+        private void answer(EnchantmentActions.Action action) {
+            if (action.cancelledInput()) {
+                event.setCancelled(true);
+                return;
+            }
+            Double damage = action.damageOverride();
+            if (damage != null) setFinalDamage(damage);
+        }
+
+        /**
+         * Makes the hit take exactly this much health. The reductions the server and other plugins worked out
+         * (armor, resistance, absorption) stay as they are; the base damage moves by the difference.
+         */
+        @SuppressWarnings({"deprecation", "removal"}) // Nothing but the damage modifiers sets a hit's final amount.
+        private void setFinalDamage(double amount) {
+            double base = event.getDamage(EntityDamageEvent.DamageModifier.BASE) + amount - event.getFinalDamage();
+            event.setDamage(EntityDamageEvent.DamageModifier.BASE, Math.max(0, base));
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
