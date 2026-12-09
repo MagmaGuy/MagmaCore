@@ -35,10 +35,23 @@ import java.util.zip.ZipFile;
  * {@code NoSuchFieldError} or {@code NoSuchMethodError} on that server. A module jar that was
  * remapped twice produces such references.
  *
+ * <p>A module may be declared for several servers: the {@code v26} adapter is one set of classes
+ * that runs on every 26.x server, so it is checked against each of them. A member that one of those
+ * servers lacks is a failure even when the server the module was compiled against has it.
+ *
+ * <p>The check also compares the kind of each reference with the server. A method called as a class
+ * method on a type the server declares as an interface, or the reverse, links by name but throws
+ * {@code IncompatibleClassChangeError}; so does a class that extends a server interface or implements
+ * a server class. Minecraft 26.4 turned {@code LookControl} from a class into an interface.
+ *
+ * <p>It cannot see members reached by reflection, or a member that changes between static and
+ * instance. Those need the adapter's own tests and a run on the server.
+ *
  * <p>Class files are read as bytes. Nothing from the checked jar or the server jars is loaded or
  * run. A plugin jar relocates the adapters, so modules are found by their folder name.
  *
- * <p>usage: {@code AdapterLinkageCheck <jar> <report file> <module>=<server jar> ...}<br>
+ * <p>usage: {@code AdapterLinkageCheck <jar> <report file> <module>=<server jar> ...}, where a module
+ * may be given once per server<br>
  * exit: 0 every reference that can be decided resolves, 1 at least one does not, 2 the check could
  * not run.
  */
@@ -68,90 +81,113 @@ public final class AdapterLinkageCheck {
         }
         Path jar = Path.of(args[0]);
         Path report = Path.of(args[1]);
-        Map<String, Path> serverJars = new LinkedHashMap<>();
+        Map<String, List<Path>> serverJars = new LinkedHashMap<>();
         for (int index = 2; index < args.length; index++) {
             int separator = args[index].indexOf('=');
             if (separator < 1) throw new IllegalArgumentException("expected <module>=<server jar>, got " + args[index]);
-            serverJars.put(args[index].substring(0, separator), Path.of(args[index].substring(separator + 1)));
+            List<Path> declared = serverJars.computeIfAbsent(args[index].substring(0, separator), module -> new ArrayList<>());
+            Path serverJar = Path.of(args[index].substring(separator + 1));
+            if (!declared.contains(serverJar)) declared.add(serverJar);
         }
 
         Map<String, Server> servers = new HashMap<>();
-        Map<String, ModuleResult> modules = new TreeMap<>();
+        // One result per module and server, in the order the servers were declared.
+        Map<String, List<ModuleResult>> modules = new TreeMap<>();
         Set<String> problems = new LinkedHashSet<>();
         try (ZipFile archive = new ZipFile(jar.toFile())) {
             for (ZipEntry entry : java.util.Collections.list(archive.entries())) {
                 Matcher matcher = ADAPTER_CLASS.matcher(entry.getName());
                 if (!matcher.find()) continue;
                 String module = matcher.group(1);
-                Path serverJar = serverJars.get(module);
-                if (serverJar == null) {
+                List<Path> declared = serverJars.get(module);
+                if (declared == null || declared.isEmpty()) {
                     problems.add(module + ": the jar holds this adapter module, but no server jar is declared for it");
-                    serverJars.put(module, null);
+                    serverJars.put(module, List.of());
                     continue;
-                }
-                ModuleResult result = modules.computeIfAbsent(module, name -> new ModuleResult(serverJar));
-                Server server = servers.get(serverJar.toString());
-                if (server == null) {
-                    server = new Server(serverJar);
-                    servers.put(serverJar.toString(), server);
                 }
                 ClassFile adapter;
                 try (InputStream stream = archive.getInputStream(entry)) {
                     adapter = ClassFile.parse(stream.readAllBytes(), false);
                 }
-                result.classes++;
-                check(module, simpleName(adapter.name), adapter, server, result);
+                List<ModuleResult> perServer = modules.get(module);
+                if (perServer == null) {
+                    perServer = new ArrayList<>();
+                    for (Path serverJar : declared) perServer.add(new ModuleResult(module, serverJar));
+                    modules.put(module, perServer);
+                }
+                for (ModuleResult result : perServer) {
+                    Server server = servers.get(result.serverJar.toString());
+                    if (server == null) {
+                        server = new Server(result.serverJar);
+                        servers.put(result.serverJar.toString(), server);
+                    }
+                    result.classes++;
+                    check(module, simpleName(adapter.name), adapter, server, result);
+                }
             }
         } finally {
             for (Server server : servers.values()) server.close();
         }
-        for (Map.Entry<String, Path> declared : serverJars.entrySet()) {
-            if (declared.getValue() != null && !modules.containsKey(declared.getKey())) {
+        for (Map.Entry<String, List<Path>> declared : serverJars.entrySet()) {
+            if (!declared.getValue().isEmpty() && !modules.containsKey(declared.getKey())) {
                 problems.add(declared.getKey() + ": the jar holds no class of this adapter module");
             }
         }
-        for (Map.Entry<String, ModuleResult> module : modules.entrySet()) {
-            ModuleResult result = module.getValue();
-            if (result.references == 0) problems.add(module.getKey() + ": no server reference was found, so nothing was checked");
+        List<ModuleResult> results = new ArrayList<>();
+        for (List<ModuleResult> perServer : modules.values()) results.addAll(perServer);
+        for (ModuleResult result : results) {
+            if (result.references == 0) {
+                problems.add(result.module + ": no server reference was found against " + result.serverJar.getFileName()
+                        + ", so nothing was checked");
+            }
             problems.addAll(result.unresolved);
         }
 
         List<String> lines = new ArrayList<>();
         lines.add("Adapter linkage of " + jar.getFileName());
-        for (Map.Entry<String, ModuleResult> module : modules.entrySet()) {
-            ModuleResult result = module.getValue();
+        for (ModuleResult result : results) {
             lines.add(String.format("  %-16s against %-34s classes=%d references=%d resolved=%d unresolved=%d undecided=%d",
-                    module.getKey(), result.serverJar.getFileName(), result.classes, result.references, result.resolved,
+                    result.module, result.serverJar.getFileName(), result.classes, result.references, result.resolved,
                     result.unresolved.size(), result.undecided.size()));
         }
         if (problems.isEmpty()) {
-            lines.add("OK: every reference that can be decided exists in its server jar.");
+            lines.add("OK: every reference that can be decided exists in its server jar, with the kind the adapter uses.");
         } else {
             lines.add("FAILED: " + problems.size() + " problem(s).");
             for (String problem : problems) lines.add("  " + problem);
         }
         List<String> reportLines = new ArrayList<>(lines);
-        for (Map.Entry<String, ModuleResult> module : modules.entrySet()) {
-            if (module.getValue().undecided.isEmpty()) continue;
+        int undecided = 0;
+        for (ModuleResult result : results) {
+            if (result.undecided.isEmpty()) continue;
+            undecided += result.undecided.size();
             reportLines.add("");
-            reportLines.add("Undecided in " + module.getKey() + " (the member is inherited from a class outside the server jar):");
-            for (String reference : module.getValue().undecided) reportLines.add("  " + reference);
+            reportLines.add("Undecided in " + result.module + " against " + result.serverJar.getFileName()
+                    + " (the member is inherited from a class outside the server jar, or is gone):");
+            for (String reference : result.undecided) reportLines.add("  " + reference);
         }
         if (report.getParent() != null) Files.createDirectories(report.getParent());
         Files.write(report, reportLines, StandardCharsets.UTF_8);
 
+        if (undecided > 0) {
+            // Not a failure, because the server jar alone cannot answer. It is said where a developer reads it,
+            // because a member a new server removed from such a class looks the same (RegistryOps.create in 26.4).
+            System.out.println("Adapter linkage: " + undecided + " reference(s) could not be decided from the server jars;"
+                    + " read them in " + report.toAbsolutePath());
+        }
         if (problems.isEmpty()) {
             int references = 0;
-            for (ModuleResult result : modules.values()) references += result.references;
-            System.out.println("Adapter linkage OK for " + jar.getFileName() + ": " + modules.size() + " adapter modules, "
-                    + references + " server references (" + report.toAbsolutePath() + ")");
+            for (ModuleResult result : results) references += result.references;
+            System.out.println("Adapter linkage OK for " + jar.getFileName() + ": " + modules.size() + " adapter modules on "
+                    + servers.size() + " servers, " + references + " server references (" + report.toAbsolutePath() + ")");
             return 0;
         }
         System.err.println("MagmaCore adapter linkage check FAILED for " + jar.getFileName() + ": " + problems.size()
                 + " problem(s). The adapters named below would fail on their server.");
         for (String problem : problems) System.err.println("  " + problem);
         System.err.println("A module jar that was remapped twice produces references like these. Rebuild from a clean state"
-                + " (gradlew clean) and, if it happens again, look at the module's remap step.");
+                + " (gradlew clean) and, if it happens again, look at the module's remap step. Where a module is checked"
+                + " against several servers, those servers differ there: reach the member in a way that fits each.");
         System.err.println("Full report: " + report.toAbsolutePath());
         return 1;
     }
@@ -159,6 +195,20 @@ public final class AdapterLinkageCheck {
     private static void check(String module, String adapterName, ClassFile adapter, Server server, ModuleResult result)
             throws IOException {
         String where = module + " " + adapterName + ": ";
+        // A class cannot extend an interface or implement a class, and a server can change which one a type is.
+        if (adapter.superName != null && isServerClass(adapter.superName)) {
+            ClassFile parent = server.get(adapter.superName);
+            if (parent != null && parent.isInterface) {
+                result.unresolved.add(where + "extends " + adapter.superName + ", which is an interface in " + server.name);
+            }
+        }
+        for (String implemented : adapter.interfaces) {
+            if (!isServerClass(implemented)) continue;
+            ClassFile parent = server.get(implemented);
+            if (parent != null && !parent.isInterface) {
+                result.unresolved.add(where + "implements " + implemented + ", which is a class in " + server.name);
+            }
+        }
         for (String type : adapter.classConstants) {
             if (!isServerClass(type)) continue;
             result.references++;
@@ -172,8 +222,15 @@ public final class AdapterLinkageCheck {
             if (!isServerClass(reference.owner)) continue;
             result.references++;
             String text = (reference.field ? "field " : "method ") + reference.owner + "." + reference.name + ":" + reference.descriptor;
-            if (server.get(reference.owner) == null) {
+            ClassFile owner = server.get(reference.owner);
+            if (owner == null) {
                 result.unresolved.add(where + text + ": class " + reference.owner + " is not in " + server.name);
+                continue;
+            }
+            if (!reference.field && owner.isInterface != reference.interfaceMethod) {
+                result.unresolved.add(where + text + " is called as " + (reference.interfaceMethod ? "an interface" : "a class")
+                        + " method, but " + reference.owner + " is " + (owner.isInterface ? "an interface" : "a class")
+                        + " in " + server.name);
                 continue;
             }
             Boolean found = server.resolve(reference.field, reference.owner, reference.name, reference.descriptor, new HashSet<>());
@@ -199,6 +256,7 @@ public final class AdapterLinkageCheck {
     }
 
     private static final class ModuleResult {
+        final String module;
         final Path serverJar;
         int classes;
         int references;
@@ -206,17 +264,19 @@ public final class AdapterLinkageCheck {
         final Set<String> unresolved = new LinkedHashSet<>();
         final Set<String> undecided = new TreeSet<>();
 
-        ModuleResult(Path serverJar) {
+        ModuleResult(String module, Path serverJar) {
+            this.module = module;
             this.serverJar = serverJar;
         }
     }
 
-    private record Reference(boolean field, String owner, String name, String descriptor) {
+    /** @param interfaceMethod the class file names the method through an interface (constant pool tag 11) */
+    private record Reference(boolean field, boolean interfaceMethod, String owner, String name, String descriptor) {
     }
 
     /** The parts of a class file this check needs: its names, what it declares and what it uses. */
-    private record ClassFile(String name, String superName, List<String> interfaces, Set<String> fields, Set<String> methods,
-                             List<Reference> references, Set<String> classConstants) {
+    private record ClassFile(String name, boolean isInterface, String superName, List<String> interfaces, Set<String> fields,
+                             Set<String> methods, List<Reference> references, Set<String> classConstants) {
 
         static ClassFile parse(byte[] bytes, boolean members) throws IOException {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes));
@@ -246,7 +306,7 @@ public final class AdapterLinkageCheck {
                     default -> throw new IOException("unknown constant pool tag " + tag[index]);
                 }
             }
-            in.readUnsignedShort();
+            boolean isInterface = (in.readUnsignedShort() & 0x0200) != 0;
             String name = text[first[in.readUnsignedShort()]];
             int superIndex = in.readUnsignedShort();
             String superName = superIndex == 0 ? null : text[first[superIndex]];
@@ -269,11 +329,11 @@ public final class AdapterLinkageCheck {
                     if (type != null) classConstants.add(type);
                 } else if (tag[index] == 9 || tag[index] == 10 || tag[index] == 11) {
                     int nameAndType = second[index];
-                    references.add(new Reference(tag[index] == 9, text[first[first[index]]], text[first[nameAndType]],
-                            text[second[nameAndType]]));
+                    references.add(new Reference(tag[index] == 9, tag[index] == 11, text[first[first[index]]],
+                            text[first[nameAndType]], text[second[nameAndType]]));
                 }
             }
-            return new ClassFile(name, superName, interfaces, fields, methods, references, classConstants);
+            return new ClassFile(name, isInterface, superName, interfaces, fields, methods, references, classConstants);
         }
 
         private static void readMembers(DataInputStream in, String[] text, Set<String> target) throws IOException {
