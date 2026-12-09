@@ -1,6 +1,7 @@
 package com.magmaguy.magmacore.scripting.tables;
 
 import com.magmaguy.magmacore.MagmaCore;
+import com.magmaguy.magmacore.util.ParticleNames;
 import com.magmaguy.magmacore.util.TemporaryBlockManager;
 import com.magmaguy.magmacore.visuals.terrain.TerrainImpactHandle;
 import com.magmaguy.magmacore.visuals.terrain.TerrainImpactRequest;
@@ -139,13 +140,8 @@ public final class LuaWorldTable {
 
         // spawn_particle(particle, x, y, z, count, dx, dy, dz, speed)
         table.set("spawn_particle", method(table, args -> {
-            String particleName = args.checkjstring(1).toUpperCase(Locale.ROOT);
-            Particle particle;
-            try {
-                particle = Particle.valueOf(particleName);
-            } catch (IllegalArgumentException e) {
-                return LuaValue.NIL;
-            }
+            ParticleNames.Resolved particle = ParticleNames.resolve(args.checkjstring(1));
+            if (particle == null) return LuaValue.NIL;
             double x = args.checkdouble(2);
             double y = args.checkdouble(3);
             double z = args.checkdouble(4);
@@ -154,7 +150,7 @@ public final class LuaWorldTable {
             double dy = args.optdouble(7, 0);
             double dz = args.optdouble(8, 0);
             double speed = args.optdouble(9, 0);
-            world.spawnParticle(particle, x, y, z, count, dx, dy, dz, speed);
+            world.spawnParticle(particle.particle(), x, y, z, count, dx, dy, dz, speed, particle.data());
             return LuaValue.NIL;
         }));
 
@@ -443,15 +439,12 @@ public final class LuaWorldTable {
         table.set("spawn_particle_at_location", method(table, args -> {
             Location loc = locArg(args, world);
             if (loc == null) return LuaValue.NIL;
-            Particle particle;
-            try {
-                particle = Particle.valueOf(args.checkjstring(2).toUpperCase(Locale.ROOT));
-            } catch (IllegalArgumentException e) {
-                return LuaValue.NIL;
-            }
+            ParticleNames.Resolved particle = ParticleNames.resolve(args.checkjstring(2));
+            if (particle == null) return LuaValue.NIL;
             int count = args.optint(3, 1);
-            world.spawnParticle(particle, loc, count,
-                    args.optdouble(4, 0), args.optdouble(5, 0), args.optdouble(6, 0), args.optdouble(7, 0));
+            world.spawnParticle(particle.particle(), loc, count,
+                    args.optdouble(4, 0), args.optdouble(5, 0), args.optdouble(6, 0), args.optdouble(7, 0),
+                    particle.data());
             return LuaValue.NIL;
         }));
         table.set("get_block_at_location", method(table, args -> {
