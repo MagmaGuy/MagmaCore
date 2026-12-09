@@ -79,6 +79,23 @@ public abstract class NMSAdapter {
     }
 
     /**
+     * The highest value the running server lets the max health attribute take, or -1 when this adapter
+     * cannot read it. Paper 26.4 dropped spigot.yml and SpigotConfig, so there the attribute is the only place
+     * that holds the cap.
+     */
+    public double getMaxHealthCap() {
+        return -1D;
+    }
+
+    /**
+     * Raises the running server's max health cap to {@code cap}; a higher cap is left alone. It lasts until the
+     * server stops. Returns whether the server now allows {@code cap}.
+     */
+    public boolean raiseMaxHealthCap(double cap) {
+        return false;
+    }
+
+    /**
      * Creates the version-specific native Mind host. Every supported adapter uses the shared
      * native runtime compiled against its own Minecraft mappings.
      */

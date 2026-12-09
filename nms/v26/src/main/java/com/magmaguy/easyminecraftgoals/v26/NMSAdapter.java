@@ -108,6 +108,21 @@ public class NMSAdapter extends com.magmaguy.easyminecraftgoals.NMSAdapter {
     }
 
     @Override
+    public double getMaxHealthCap() {
+        return net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH.value()
+                instanceof net.minecraft.world.entity.ai.attributes.RangedAttribute ranged ? ranged.getMaxValue() : -1D;
+    }
+
+    @Override
+    public boolean raiseMaxHealthCap(double cap) {
+        if (!(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH.value()
+                instanceof net.minecraft.world.entity.ai.attributes.RangedAttribute ranged)) return false;
+        // Spigot and Paper both make this field writable; their own config code sets it the same way.
+        if (ranged.maxValue < cap) ranged.maxValue = cap;
+        return ranged.getMaxValue() >= cap;
+    }
+
+    @Override
     public int getDamageCooldownTicks(LivingEntity entity) {
         DamageCooldownAccess access = DamageCooldownAccess.current();
         return access == null ? super.getDamageCooldownTicks(entity)
