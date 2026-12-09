@@ -332,7 +332,7 @@ public abstract class AbstractPacketEntity<T extends Entity> implements PacketEn
         // (which still exists as a Java-side packet) would have been completely
         // invisible to Bedrock clients, breaking position updates for every
         // packet-armor-stand bone and Interaction hitbox on Bedrock.
-        return EntityPositionPackets.create(EntityID, entity.position(), entity.getYRot(), entity.getXRot());
+        return EntityPositionPackets.create(EntityID, entity.position(), entity.getYRot(), entity.getXRot(), headYaw());
     }
 
     protected Packet<?> generateHeadRotationPacket() {

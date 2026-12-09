@@ -71,8 +71,7 @@ public class NMSAdapter extends com.magmaguy.easyminecraftgoals.NMSAdapter {
         var original = nativeItem.get(net.minecraft.core.component.DataComponents.CONSUMABLE);
         if (original == null) throw new IllegalArgumentException("Item is not consumable");
         nativeItem.set(net.minecraft.core.component.DataComponents.CONSUMABLE,
-                new net.minecraft.world.item.component.Consumable(seconds, original.animation(), original.sound(),
-                        original.hasConsumeParticles(), original.onConsumeEffects()));
+                ConsumableCopy.withSeconds(original, seconds));
         return CraftBukkitBridge.asBukkitCopy(nativeItem);
     }
 

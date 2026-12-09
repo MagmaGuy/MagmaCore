@@ -111,7 +111,7 @@ val adapterServers = mapOf(
     "v1_21_R7_spigot" to "org.spigotmc:spigot:1.21.11-R0.1-SNAPSHOT",
     // reobfJar gives the Paper module Spigot's names too.
     "v1_21_R7_paper" to "org.spigotmc:spigot:1.21.11-R0.1-SNAPSHOT",
-    "v26" to "org.spigotmc:spigot:26.3-R0.1-SNAPSHOT",
+    "v26" to "org.spigotmc:spigot:26.4-R0.1-SNAPSHOT",
 )
 val adapterServerJars = adapterServers.mapValues { (_, notation) ->
     configurations.detachedConfiguration(dependencies.create(notation)).apply { isTransitive = false }

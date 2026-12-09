@@ -179,7 +179,8 @@ final class NativeMindBorrowedControl implements NativeMindBodyDriver {
             mob.fallDistance = 0;
             if (flightVelocity.horizontalDistance() > 1.0E-5D) {
                 float desired = (float) Math.toDegrees(Math.atan2(-flightVelocity.x, flightVelocity.z));
-                mob.setYRot(mob.getYRot() + Mth.clamp(Mth.wrapDegrees(desired - mob.getYRot()), -8F, 8F));
+                // Minecraft 26.4 removed Mth.clamp in favour of the JDK's.
+                mob.setYRot(mob.getYRot() + Math.clamp(Mth.wrapDegrees(desired - mob.getYRot()), -8F, 8F));
                 mob.setYBodyRot(mob.getYRot());
                 mob.setYHeadRot(mob.getYRot());
             }
@@ -189,7 +190,7 @@ final class NativeMindBorrowedControl implements NativeMindBodyDriver {
         // What Mob.serverAiStep runs after the goals, in its order.
         mob.getNavigation().tick();
         mob.getMoveControl().tick();
-        mob.getLookControl().tick();
+        NativeMindVersion.tickLook(mob);
         mob.getJumpControl().tick();
         // With its AI off the mob's own tick skips travel, as it does for a carrier.
         NativeMindVersion.advancePhysics(mob, new Vec3(mob.xxa, mob.yya, mob.zza));

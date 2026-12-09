@@ -7,7 +7,6 @@ import com.mojang.serialization.JsonOps;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 
@@ -25,7 +24,8 @@ public final class ItemComponentCodecImpl implements com.magmaguy.easyminecraftg
 
     /** Visible for tests, which supply the built-in registries instead of a running server. */
     static String encode(ItemStack nativeItem, HolderLookup.Provider registries, boolean patchOnly) {
-        DynamicOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, registries);
+        // RegistryOps.create takes a HolderGetter.Provider from 26.4 on; this spelling links on every 26.x.
+        DynamicOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
         JsonObject out = new JsonObject();
         if (patchOnly) {
             var split = nativeItem.getComponentsPatch().split();

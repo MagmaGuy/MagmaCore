@@ -119,7 +119,8 @@ final class NativeMindBodyControl implements NativeMindBodyDriver {
             if (horizontal > 1.0E-5) {
                 float desired = (float) (Math.toDegrees(Math.atan2(-flightVelocity.x, flightVelocity.z)));
                 float difference = net.minecraft.util.Mth.wrapDegrees(desired - mob.getYRot());
-                mob.setYRot(mob.getYRot() + net.minecraft.util.Mth.clamp(difference, -8F, 8F));
+                // Minecraft 26.4 removed Mth.clamp in favour of the JDK's.
+                mob.setYRot(mob.getYRot() + Math.clamp(difference, -8F, 8F));
                 mob.setYBodyRot(mob.getYRot());
                 mob.setYHeadRot(mob.getYRot());
             }
@@ -142,7 +143,7 @@ final class NativeMindBodyControl implements NativeMindBodyDriver {
             return;
         }
         mob.getMoveControl().tick();
-        mob.getLookControl().tick();
+        NativeMindVersion.tickLook(mob);
         mob.getJumpControl().tick();
         if (squidMovementVector != null && mob.isInWater()) {
             // MoveControl emits 0..360 yaw, but Squid.aiStep blends body yaw toward
@@ -243,7 +244,7 @@ final class NativeMindBodyControl implements NativeMindBodyDriver {
         double travel = next.horizontalDistance();
         if (travel > 1.0E-3D) {
             float heading = (float) Math.toDegrees(Math.atan2(-next.x, next.z));
-            mob.setYRot(mob.getYRot() + Mth.clamp(Mth.wrapDegrees(heading - mob.getYRot()), -SWIM_TURN, SWIM_TURN));
+            mob.setYRot(mob.getYRot() + Math.clamp(Mth.wrapDegrees(heading - mob.getYRot()), -SWIM_TURN, SWIM_TURN));
             mob.setXRot((float) -Math.toDegrees(Math.atan2(next.y, travel)));
         }
         if (mob.horizontalCollision && horizontal > 1.0E-3D) {
@@ -257,7 +258,7 @@ final class NativeMindBodyControl implements NativeMindBodyDriver {
             heldTicks = 0;
         }
         passReachedWaypoint();
-        mob.getLookControl().tick();
+        NativeMindVersion.tickLook(mob);
     }
 
     /**

@@ -177,7 +177,7 @@ final class NativeMindActuator {
             require(MindControl.LOOK);
             Objects.requireNonNull(destination, "destination");
             requireSameWorld(destination);
-            mob.getLookControl().setLookAt(
+            NativeMindVersion.lookAt(mob,
                     destination.getX(),
                     destination.getY(),
                     destination.getZ());

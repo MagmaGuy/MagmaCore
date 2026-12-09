@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SuppressWarnings("unchecked")
@@ -81,8 +82,9 @@ class ItemComponentCodecImplTest {
         assertTrue(all.has("minecraft:food"));
         assertTrue(all.has("minecraft:consumable"));
         assertEquals(64, all.get("minecraft:max_stack_size").getAsInt());
-        // The codec leaves out fields at their default, as the vanilla consume time is.
-        assertTrue(all.getAsJsonObject("minecraft:consumable").keySet().isEmpty());
+        // The codec leaves out fields at their default, as the vanilla consume time is. Up to
+        // 26.3 that leaves nothing; from 26.4 the sound has no default and is always written.
+        assertFalse(all.getAsJsonObject("minecraft:consumable").has("consume_seconds"));
     }
 
     private static JsonObject parse(String json) {

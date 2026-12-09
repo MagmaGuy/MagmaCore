@@ -38,6 +38,8 @@ final class NativeMindVersion {
             ImmutableList<? extends Pair<Integer, ? extends BehaviorControl<? super Mob>>> controls) {
         brain.addActivity(activity, controls);
     }
+    static void tickLook(Mob mob) { mob.getLookControl().tick(); }
+    static void lookAt(Mob mob, double x, double y, double z) { mob.getLookControl().setLookAt(x, y, z); }
     static void stopControl(MoveControl control) { try { MOVE_OPERATION.set(control, WAIT); }
         catch (IllegalAccessException failure) { throw new IllegalStateException("Could not stop native movement", failure); } }
     static boolean sunlightExposure(Mob mob) {
