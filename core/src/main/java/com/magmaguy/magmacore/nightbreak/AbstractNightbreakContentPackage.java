@@ -1,6 +1,8 @@
 package com.magmaguy.magmacore.nightbreak;
 
 import com.magmaguy.magmacore.menus.ContentPackage;
+import com.magmaguy.magmacore.seasonal.SeasonalContent;
+import com.magmaguy.magmacore.seasonal.SeasonalMenuLore;
 import com.magmaguy.magmacore.util.Logger;
 import lombok.Getter;
 import lombok.Setter;
@@ -34,6 +36,30 @@ public abstract class AbstractNightbreakContentPackage extends ContentPackage im
     protected abstract String getManualReloadCommand();
 
     protected abstract void onDownloadStateSaved(Player player);
+
+    /**
+     * The season this package belongs to ({@link com.magmaguy.magmacore.seasonal.Seasons}), or null when it is not
+     * seasonal. A seasonal package is used only while {@link SeasonalContent#isPackageActive} says so.
+     */
+    public String getSeasonId() {
+        return null;
+    }
+
+    /** The name admins use for this package in seasonal.yml. Defaults to the Nightbreak slug. */
+    public String getSeasonalKey() {
+        return getNightbreakSlug();
+    }
+
+    /** The usual state icon; a seasonal package's lore also says whether it is in season and why. */
+    @Override
+    public ItemStack getItemstack() {
+        ItemStack itemStack = super.getItemstack();
+        String seasonId = getSeasonId();
+        if (seasonId == null) return itemStack;
+        SeasonalContent seasonal = SeasonalContent.of(getOwnerPlugin());
+        return NightbreakSetupMenuHelper.prependLore(itemStack,
+                SeasonalMenuLore.lines(seasonal.getSettings(), getSeasonalKey(), seasonId, seasonal.today()));
+    }
 
     @Override
     protected ItemStack getInstalledItemStack() {

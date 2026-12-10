@@ -1,5 +1,6 @@
 package com.magmaguy.magmacore;
 
+import com.magmaguy.magmacore.seasonal.SeasonalContent;
 import com.magmaguy.magmacore.command.AdvancedCommand;
 import com.magmaguy.magmacore.command.CommandManager;
 import com.magmaguy.magmacore.command.LogifyCommand;
@@ -153,6 +154,7 @@ public final class MagmaCore {
             NightbreakPluginUpdater.shutdown(plugin);
             VersionChecker.shutdown(plugin);
             NightbreakPluginStateRegistry.clear(plugin);
+            SeasonalContent.shutdown(plugin);
         }
         shutdown();
     }

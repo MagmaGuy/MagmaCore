@@ -3,6 +3,7 @@ package com.magmaguy.magmacore.nightbreak;
 import com.magmaguy.magmacore.MagmaCore;
 import com.magmaguy.magmacore.menus.ContentPackage;
 import com.magmaguy.magmacore.menus.NightbreakSetupIcons;
+import com.magmaguy.magmacore.util.ChatColorConverter;
 import com.magmaguy.magmacore.util.ItemStackGenerator;
 import com.magmaguy.magmacore.util.Logger;
 import com.magmaguy.magmacore.util.SpigotMessage;
@@ -38,6 +39,18 @@ public final class NightbreakSetupMenuHelper {
             itemStack.setItemMeta(itemMeta);
         }
         NightbreakSetupIcons.applyItemModel(itemStack, modelId);
+        return itemStack;
+    }
+
+    /** Puts {@code lines} (colour codes allowed) at the top of the item's lore. */
+    public static ItemStack prependLore(ItemStack itemStack, List<String> lines) {
+        if (itemStack == null || lines == null || lines.isEmpty()) return itemStack;
+        ItemMeta itemMeta = itemStack.getItemMeta();
+        if (itemMeta == null) return itemStack;
+        List<String> lore = new ArrayList<>(ChatColorConverter.convert(lines));
+        if (itemMeta.getLore() != null) lore.addAll(itemMeta.getLore());
+        itemMeta.setLore(lore);
+        itemStack.setItemMeta(itemMeta);
         return itemStack;
     }
 
