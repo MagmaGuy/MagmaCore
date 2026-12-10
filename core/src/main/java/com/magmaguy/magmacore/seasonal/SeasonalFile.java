@@ -61,6 +61,8 @@ public final class SeasonalFile {
     public static SeasonalSettings read(YamlConfiguration yaml, List<String> warnings) {
         Map<String, Season> seasons = new LinkedHashMap<>();
         Map<String, SeasonMode> seasonModes = new LinkedHashMap<>();
+        if (yaml.isSet("seasons") && !yaml.isConfigurationSection("seasons"))
+            warnings.add("seasons \"" + yaml.get("seasons") + "\" is not a list of seasons (write it as seasons: christmas: ALWAYS); using AUTO for every season.");
         for (Season builtIn : Seasons.BUILT_IN) {
             Season season = builtIn;
             String path = "seasons." + builtIn.id();
@@ -85,6 +87,8 @@ public final class SeasonalFile {
 
         Map<String, SeasonMode> packageModes = new LinkedHashMap<>();
         ConfigurationSection packages = yaml.getConfigurationSection("packages");
+        if (packages == null && yaml.isSet("packages"))
+            warnings.add("packages \"" + yaml.get("packages") + "\" is not a list of packages (write it as packages: <package>: ALWAYS); using AUTO for every package.");
         if (packages != null) {
             for (String key : packages.getKeys(false)) {
                 SeasonMode mode = SeasonMode.parse(packages.get(key));
@@ -118,7 +122,10 @@ public final class SeasonalFile {
                     "Edits here apply within a minute, without a reload. Content downloads never touch this file."));
             changed = true;
         }
+        // A scalar at "seasons" is the admin's (invalid) value: warned about in read(), never replaced here.
+        boolean seasonsWritable = !yaml.isSet("seasons") || yaml.isConfigurationSection("seasons");
         for (Season season : Seasons.BUILT_IN) {
+            if (!seasonsWritable) break;
             String path = "seasons." + season.id();
             // A scalar ("christmas: ALWAYS") is the admin's shorthand; leave it alone rather than replace it.
             if (yaml.isSet(path) && !yaml.isConfigurationSection(path)) continue;

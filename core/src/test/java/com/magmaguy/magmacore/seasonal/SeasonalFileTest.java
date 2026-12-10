@@ -164,4 +164,21 @@ class SeasonalFileTest {
         SeasonalFile.fillDefaults(wrong, "ResurrectionChest", registered());
         assertEquals("sometimes", wrong.getString("seasons.christmas"), "a wrong shorthand is warned about, not replaced");
     }
+
+    @Test
+    void aScalarAtSeasonsOrPackagesIsWarnedAboutAndLeftAlone() throws Exception {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.loadFromString("""
+                seasons: ALWAYS
+                packages: ALWAYS
+                """);
+        List<String> warnings = new ArrayList<>();
+        SeasonalSettings settings = SeasonalFile.read(yaml, warnings);
+        assertEquals(2, warnings.size(), warnings.toString());
+        assertFalse(settings.isPackageActive("wooden_chest_christmas", "christmas", LocalDate.of(2027, 3, 1)),
+                "an unusable value falls back to AUTO");
+        SeasonalFile.fillDefaults(yaml, "ResurrectionChest", registered());
+        assertEquals("ALWAYS", yaml.getString("seasons"), "fillDefaults does not replace a scalar at seasons");
+        assertEquals("ALWAYS", yaml.getString("packages"), "fillDefaults does not replace a scalar at packages");
+    }
 }
