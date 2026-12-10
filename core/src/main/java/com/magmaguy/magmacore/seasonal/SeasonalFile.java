@@ -1,8 +1,11 @@
 package com.magmaguy.magmacore.seasonal;
 
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
+import java.io.File;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.MonthDay;
 import java.time.format.DateTimeParseException;
@@ -21,13 +24,53 @@ public final class SeasonalFile {
     private SeasonalFile() {
     }
 
+    /** What {@link #writeMissingDefaults} did. */
+    public enum WriteResult { UNCHANGED, WRITTEN, UNREADABLE }
+
+    /**
+     * Loads the file strictly. A missing file reads as empty; a file that does not parse throws, unlike
+     * {@link YamlConfiguration#loadConfiguration(File)}, which would hand back an empty configuration and so turn an
+     * admin's typo into "every setting is AUTO".
+     */
+    public static YamlConfiguration load(File file) throws IOException, InvalidConfigurationException {
+        YamlConfiguration yaml = new YamlConfiguration();
+        if (file.exists()) yaml.load(file);
+        return yaml;
+    }
+
+    /**
+     * Adds missing defaults to the file and saves it. A file that does not parse is left exactly as it is, so a typo
+     * never costs the admin their settings.
+     */
+    public static WriteResult writeMissingDefaults(File file, String pluginName, Map<String, String> registeredPackages)
+            throws IOException {
+        YamlConfiguration yaml;
+        try {
+            yaml = load(file);
+        } catch (InvalidConfigurationException e) {
+            return WriteResult.UNREADABLE;
+        }
+        if (!fillDefaults(yaml, pluginName, registeredPackages)) return WriteResult.UNCHANGED;
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        yaml.save(file);
+        return WriteResult.WRITTEN;
+    }
+
     /** Reads the settings; problems are added to {@code warnings} and the default is used for that entry. */
     public static SeasonalSettings read(YamlConfiguration yaml, List<String> warnings) {
         Map<String, Season> seasons = new LinkedHashMap<>();
         Map<String, SeasonMode> seasonModes = new LinkedHashMap<>();
         for (Season builtIn : Seasons.BUILT_IN) {
             Season season = builtIn;
-            ConfigurationSection section = yaml.getConfigurationSection("seasons." + builtIn.id());
+            String path = "seasons." + builtIn.id();
+            ConfigurationSection section = yaml.getConfigurationSection(path);
+            if (section == null && yaml.isSet(path)) {
+                // Shorthand: "christmas: ALWAYS" sets the mode and keeps the built-in dates.
+                SeasonMode mode = SeasonMode.parse(yaml.get(path));
+                if (mode != null) seasonModes.put(builtIn.id(), mode);
+                else warnings.add(path + " \"" + yaml.get(path) + "\" is not AUTO, ALWAYS or NEVER; using AUTO.");
+            }
             if (section != null) {
                 SeasonMode mode = SeasonMode.parse(section.get("mode"));
                 if (section.contains("mode") && mode == null)
@@ -77,6 +120,8 @@ public final class SeasonalFile {
         }
         for (Season season : Seasons.BUILT_IN) {
             String path = "seasons." + season.id();
+            // A scalar ("christmas: ALWAYS") is the admin's shorthand; leave it alone rather than replace it.
+            if (yaml.isSet(path) && !yaml.isConfigurationSection(path)) continue;
             if (!yaml.contains(path + ".mode")) {
                 yaml.set(path + ".mode", SeasonMode.AUTO.name());
                 yaml.setComments(path + ".mode", List.of(season.displayName() + ": AUTO, ALWAYS or NEVER for every " + season.displayName() + " package."));
@@ -92,7 +137,9 @@ public final class SeasonalFile {
                 changed = true;
             }
         }
+        boolean packagesWritable = !yaml.isSet("packages") || yaml.isConfigurationSection("packages");
         for (Map.Entry<String, String> entry : registeredPackages.entrySet()) {
+            if (!packagesWritable) break;
             String path = "packages." + entry.getKey();
             if (yaml.contains(path)) continue;
             yaml.set(path, SeasonMode.AUTO.name());

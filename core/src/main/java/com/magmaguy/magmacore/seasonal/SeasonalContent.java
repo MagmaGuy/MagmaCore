@@ -3,11 +3,13 @@ package com.magmaguy.magmacore.seasonal;
 import com.magmaguy.magmacore.nightbreak.AbstractNightbreakContentPackage;
 import com.magmaguy.magmacore.util.Logger;
 import org.bukkit.Bukkit;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.io.File;
+import java.io.IOException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -184,26 +186,44 @@ public final class SeasonalContent {
         Logger.info(prefix + String.join(", ", parts) + (testDate != null ? " (test date " + testDate + ")" : ""));
     }
 
+    /**
+     * Reads seasonal.yml. The modification time is taken first, so a file saved again while it is read is read once
+     * more on the next check. A file that does not parse keeps the last good settings (the defaults at start-up) and
+     * is warned about once per edit.
+     */
     private synchronized void reload() {
-        YamlConfiguration yaml = file.exists() ? YamlConfiguration.loadConfiguration(file) : new YamlConfiguration();
+        long modified = file.lastModified();
+        YamlConfiguration yaml;
+        try {
+            yaml = SeasonalFile.load(file);
+        } catch (IOException | InvalidConfigurationException e) {
+            loadedLastModified = modified;
+            Logger.warn(plugin.getName() + " could not read " + file.getPath() + "; seasonal content keeps the settings last"
+                    + " read (AUTO for everything if none were), and the file is left as it is. Fix the file (YAML uses"
+                    + " spaces, not tabs). " + firstLine(e));
+            return;
+        }
         List<String> warnings = new ArrayList<>();
         settings = SeasonalFile.read(yaml, warnings);
         for (String warning : warnings) Logger.warn(plugin.getName() + " " + SeasonalFile.FILE_NAME + ": " + warning);
-        loadedLastModified = file.lastModified();
+        loadedLastModified = modified;
     }
 
     private void writeMissingDefaults() {
-        YamlConfiguration yaml = file.exists() ? YamlConfiguration.loadConfiguration(file) : new YamlConfiguration();
-        if (!SeasonalFile.fillDefaults(yaml, plugin.getName(), registeredPackages)) return;
         try {
-            File parent = file.getParentFile();
-            if (parent != null && !parent.exists()) parent.mkdirs();
-            yaml.save(file);
+            SeasonalFile.WriteResult result = SeasonalFile.writeMissingDefaults(file, plugin.getName(), registeredPackages);
             // Read back what is on disk now, including any admin edit the save carried over.
-            reload();
-        } catch (Exception e) {
+            if (result == SeasonalFile.WriteResult.WRITTEN) reload();
+        } catch (IOException e) {
             Logger.warn("Could not write " + file + ": " + e.getMessage());
         }
+    }
+
+    private static String firstLine(Exception e) {
+        String message = e.getMessage();
+        if (message == null) return e.getClass().getSimpleName();
+        int newline = message.indexOf('\n');
+        return (newline < 0 ? message : message.substring(0, newline)).trim();
     }
 
     /** The real date in the server's zone (the test date, if any, is applied by the settings). */

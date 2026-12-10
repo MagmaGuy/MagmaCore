@@ -1,8 +1,14 @@
 package com.magmaguy.magmacore.seasonal;
 
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.MonthDay;
 import java.util.ArrayList;
@@ -97,5 +103,65 @@ class SeasonalFileTest {
         assertTrue(SeasonalMenuLore.lines(always, "p", "christmas", LocalDate.of(2026, 3, 2)).get(1).contains("ALWAYS"));
         assertEquals("&bSeasonal: Christmas (Dec 1 - Jan 1)", SeasonalMenuLore.lines(auto, "p", "christmas", LocalDate.of(2026, 3, 2)).get(0));
         assertEquals(List.of(), SeasonalMenuLore.lines(auto, "p", "easter", LocalDate.of(2026, 3, 2)));
+    }
+
+    @Test
+    void aFileThatDoesNotParseThrowsAndIsNeverOverwritten(@TempDir Path folder) throws Exception {
+        File file = folder.resolve(SeasonalFile.FILE_NAME).toFile();
+        // A tab indent: Bukkit's loadConfiguration would quietly return an empty configuration for this.
+        String broken = "packages:\n\twooden_chest_christmas: ALWAYS\n";
+        Files.writeString(file.toPath(), broken, StandardCharsets.UTF_8);
+        assertThrows(InvalidConfigurationException.class, () -> SeasonalFile.load(file));
+        assertEquals(SeasonalFile.WriteResult.UNREADABLE,
+                SeasonalFile.writeMissingDefaults(file, "ResurrectionChest", registered()));
+        assertEquals(broken, Files.readString(file.toPath(), StandardCharsets.UTF_8), "the admin's file is untouched");
+    }
+
+    @Test
+    void aMissingFileIsWrittenOnceAndKeepsTheAdminsValuesAfterwards(@TempDir Path folder) throws Exception {
+        File file = folder.resolve("sub").resolve(SeasonalFile.FILE_NAME).toFile();
+        assertEquals(0, SeasonalFile.load(file).getKeys(false).size(), "a missing file reads as empty");
+        assertEquals(SeasonalFile.WriteResult.WRITTEN,
+                SeasonalFile.writeMissingDefaults(file, "ResurrectionChest", registered()));
+        assertEquals(SeasonalFile.WriteResult.UNCHANGED,
+                SeasonalFile.writeMissingDefaults(file, "ResurrectionChest", registered()));
+        String edited = Files.readString(file.toPath(), StandardCharsets.UTF_8)
+                .replace("wooden_chest_christmas: AUTO", "wooden_chest_christmas: ALWAYS");
+        Files.writeString(file.toPath(), edited, StandardCharsets.UTF_8);
+        Map<String, String> more = registered();
+        more.put("angelic_chest_christmas", "christmas");
+        assertEquals(SeasonalFile.WriteResult.WRITTEN, SeasonalFile.writeMissingDefaults(file, "ResurrectionChest", more));
+        YamlConfiguration yaml = SeasonalFile.load(file);
+        assertEquals("ALWAYS", yaml.getString("packages.wooden_chest_christmas"));
+        assertEquals("AUTO", yaml.getString("packages.angelic_chest_christmas"));
+    }
+
+    @Test
+    void aScalarSeasonIsReadAsItsModeAndLeftAlone() throws Exception {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.loadFromString("""
+                seasons:
+                  christmas: ALWAYS
+                """);
+        List<String> warnings = new ArrayList<>();
+        SeasonalSettings settings = SeasonalFile.read(yaml, warnings);
+        assertEquals(List.of(), warnings);
+        assertTrue(settings.isPackageActive("wooden_chest_christmas", "christmas", LocalDate.of(2027, 3, 1)),
+                "christmas: ALWAYS keeps it on out of season");
+        assertEquals(Seasons.CHRISTMAS, settings.season("christmas"), "the shorthand keeps the built-in dates");
+        SeasonalFile.fillDefaults(yaml, "ResurrectionChest", registered());
+        assertEquals("ALWAYS", yaml.getString("seasons.christmas"), "fillDefaults does not replace the shorthand");
+
+        YamlConfiguration wrong = new YamlConfiguration();
+        wrong.loadFromString("""
+                seasons:
+                  christmas: sometimes
+                """);
+        List<String> wrongWarnings = new ArrayList<>();
+        SeasonalSettings fallback = SeasonalFile.read(wrong, wrongWarnings);
+        assertEquals(1, wrongWarnings.size(), wrongWarnings.toString());
+        assertFalse(fallback.isPackageActive("wooden_chest_christmas", "christmas", LocalDate.of(2027, 3, 1)));
+        SeasonalFile.fillDefaults(wrong, "ResurrectionChest", registered());
+        assertEquals("sometimes", wrong.getString("seasons.christmas"), "a wrong shorthand is warned about, not replaced");
     }
 }
