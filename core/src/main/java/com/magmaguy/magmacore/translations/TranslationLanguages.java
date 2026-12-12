@@ -19,6 +19,10 @@ import java.util.Set;
 public final class TranslationLanguages {
     public static final String ENGLISH = "english";
     public static final String CUSTOM = "custom";
+    public static final List<String> OFFICIAL = List.of(
+            "french", "german", "spanish", "italian", "portuguese", "portugueseBrazilian",
+            "russian", "chineseSimplified", "chineseTraditional", "japanese", "korean",
+            "polish", "dutch", "czech", "hungarian", "romanian", "turkish", "vietnamese", "indonesian");
 
     private TranslationLanguages() {
     }
@@ -36,7 +40,6 @@ public final class TranslationLanguages {
         Set<String> languages = new LinkedHashSet<>();
         languages.add(ENGLISH);
         languages.add(CUSTOM);
-        if (extra != null) extra.forEach(languages::add);
         if (Files.isDirectory(folder)) {
             try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, "*.csv")) {
                 for (Path path : files) {
@@ -48,6 +51,9 @@ public final class TranslationLanguages {
                 // An unreadable folder offers the built-in choices only.
             }
         }
+        // A server's own file may use different capitalization on a case-sensitive filesystem.
+        if (extra != null) for (String name : extra)
+            if (languages.stream().noneMatch(name::equalsIgnoreCase)) languages.add(name);
         return new ArrayList<>(languages);
     }
 

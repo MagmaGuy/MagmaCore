@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -27,8 +28,7 @@ import java.util.Objects;
  *     it sits in.</li>
  *     <li>A blank language cell shows the English.</li>
  * </ul>
- * EliteMobs' download of published translations is not part of this engine: plugins using it ship no official
- * language files.
+ * Plugins can opt in to official downloads through {@link TranslationDownloads}.
  */
 public class TranslationFile {
 
@@ -256,6 +256,55 @@ public class TranslationFile {
                     + "); rebuilding it from the current translations.");
             return new TranslationCsvParser.TranslationData(List.of(ENGLISH_COLUMN, languageCode));
         }
+    }
+
+    /**
+     * Called before the first registration. A downloaded file seeds the sidecar with every shipped row, including
+     * packs the server has never enabled. Unrecognized translations may be hand-written, even on an unused map.
+     * Commit both snapshots before consuming the update. Retrying after an interrupted write is safe.
+     */
+    void mergePublished(TranslationCsvParser.TranslationData published) throws IOException {
+        var merged = translationData.snapshot();
+        var baseline = baselineData.snapshot();
+        int changed = 0;
+        int kept = 0;
+        for (String key : published.getKeys()) {
+            Object english = published.get(key, ENGLISH_COLUMN);
+            Object next = published.get(key, languageCode);
+            Object local = merged.get(key, languageCode);
+            Object localEnglish = merged.get(key, ENGLISH_COLUMN);
+            Object previous = baseline.get(key, languageCode);
+            Object previousEnglish = baseline.get(key, ENGLISH_COLUMN);
+            if (isMissingTranslation(next)) continue;
+            boolean incompatible = merged.getLanguages().stream().map(lang -> merged.get(key, lang))
+                    .anyMatch(cell -> cell != null && (cell instanceof List) != (next instanceof List));
+            if (incompatible) {
+                kept++;
+                continue;
+            }
+            boolean untouched = previous != null ? Objects.equals(local, previous)
+                    : isMissingTranslation(local) || Objects.equals(local, localEnglish);
+            if (!Objects.equals(local, next)) {
+                if (!untouched) {
+                    kept++;
+                    continue;
+                }
+                merged.set(key, languageCode, next);
+                changed++;
+            }
+            if (localEnglish == null || Objects.equals(localEnglish, previousEnglish)) {
+                merged.set(key, ENGLISH_COLUMN, english);
+                baseline.set(key, ENGLISH_COLUMN, english);
+            }
+            baseline.set(key, languageCode, next);
+        }
+        if (changed > 0) Files.copy(translationsPath, host.folder().resolve(languageName + ".csv.before-update"),
+                StandardCopyOption.REPLACE_EXISTING);
+        TranslationCsvParser.write(merged, translationsPath);
+        translationData = merged;
+        TranslationCsvParser.write(baseline, baselinePath);
+        baselineData = baseline;
+        host.info().accept("Applied " + languageName + " translations: " + changed + " changed, " + kept + " customized or incompatible entries kept.");
     }
 
     /** Registers {@code <group>.<key>} with the English the plugin currently ships. */
