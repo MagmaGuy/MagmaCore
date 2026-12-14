@@ -295,13 +295,37 @@ class OutdatedConfigurationArchiveTest {
         }
     }
 
-    @Test void rejectsMalformedLuaSourceRules() {
+    @Test void rootYamlSourceRulePreservesEditsAndLaterSelectionsOfTheOldValue() throws Exception {
+        String old = "# Original default\nmode: COSMETIC\nlimit: 2\n";
+        String hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(old.getBytes(StandardCharsets.UTF_8)));
+        var rules = OutdatedConfigurationArchive.readRules(("pets.yml:\n  - files: [pets.yml]\n    sha256: ["
+                + hash + "]\n").getBytes(StandardCharsets.UTF_8));
+        Path nested = write("other/pets.yml", old);
+        for (String original : List.of(old, old.replace("\n", "\r\n"))) {
+            Path file = write("pets.yml", original);
+            List<Path> archived = OutdatedConfigurationArchive.archive(data(), storage(), rules);
+            assertEquals(1, archived.size());
+            assertFalse(Files.exists(file));
+            assertEquals(original, Files.readString(archived.getFirst()));
+            assertTrue(Files.exists(nested));
+        }
+        for (String kept : List.of(old.replace("2", "3"), old.replace("COSMETIC", "CREATURES"),
+                old.replace("Original default", "New default"))) {
+            Path file = write("pets.yml", kept);
+            assertTrue(OutdatedConfigurationArchive.archive(data(), storage(), rules).isEmpty());
+            assertEquals(kept, Files.readString(file));
+        }
+    }
+
+    @Test void rejectsMalformedSourceRules() {
         String hash = "a".repeat(64);
         for (String rules : List.of("enchantments:\n  - {files: [grappling_hook.yml], sha256: [" + hash + "]}\n",
                 "enchantments:\n  - {files: ['*.lua'], sha256: [" + hash + "]}\n",
                 "enchantments:\n  - {files: [grappling_hook.lua], sha256: [abc]}\n",
                 "enchantments:\n  - {files: [grappling_hook.lua], sha256: []}\n",
-                "config.yml:\n  - {files: [grappling_hook.lua], sha256: [" + hash + "]}\n"))
+                "config.yml:\n  - {files: [grappling_hook.lua], sha256: [" + hash + "]}\n",
+                "config.yml:\n  - {files: [other.yml], sha256: [" + hash + "]}\n"))
             assertThrows(IOException.class, () -> OutdatedConfigurationArchive.readRules(rules.getBytes(StandardCharsets.UTF_8)), rules);
     }
 

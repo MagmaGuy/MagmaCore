@@ -57,6 +57,25 @@ His current four-quest default does not match. Neither does a customized list
 with additional quests. Other customized settings in a matching file are
 preserved in the archive, but the active replacement uses current defaults.
 
+## Exact source rules
+
+For a generated YAML file in the plugin's root, list the same filename as
+the category and under `files`. Each SHA-256 digest covers a complete earlier
+UTF-8 file with CRLF normalized to LF, including comments and key order.
+Only a matching copy moves to the archive. For example, a rule for `pets.yml`
+uses the following shape with the digest of the shipped file.
+
+```yaml
+pets.yml:
+  - files: [pets.yml]
+    sha256: [<lowercase-sha256>]
+```
+
+If an administrator can select the old value again, update the generated
+comment describing the default so a new selection has a distinct file.
+Directory rules with `files` and `sha256` still accept only named Lua scripts
+and compare their source with carriage returns removed.
+
 ## Stale key rules (edit in place)
 
 A whole-file archive resets every other setting in that file. When only one key
@@ -97,9 +116,8 @@ command_messages.yml:
   contents. For top-level key rules, null, false and empty values still count as
   key presence. Comments, string values and identically named keys nested under
   another key do not.
-- Original bytes are moved without YAML reserialization. No content merge,
-  historical hash inventory, customized-file exemption or automatic conversion
-  is involved.
+- Original bytes are moved without YAML reserialization. Only exact source
+  rules compare the complete file against historical digests.
 - Archives live outside plugin content roots at
   `plugins/MagmaCore/outdated files/<plugin>/<unique batch>/<original relative path>`.
   Category directories and all nested folders are preserved. Existing archives

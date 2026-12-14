@@ -130,7 +130,7 @@ public final class OutdatedConfigurationArchive {
         }
     }
 
-    sealed interface Rule permits KeyRule, ListEntryRule, ValueRule, LuaScriptRule, LuaSourceRule, StaleKeyRule {
+    sealed interface Rule permits KeyRule, ListEntryRule, ValueRule, LuaScriptRule, SourceRule, StaleKeyRule {
         boolean matches(String filename, Map<?, ?> yaml);
 
         default boolean appliesTo(String filename) { return true; }
@@ -167,9 +167,9 @@ public final class OutdatedConfigurationArchive {
         }
     }
 
-    /** An earlier bundled script, compared without carriage returns; any edit keeps the file in place. */
-    record LuaSourceRule(Set<String> files, Set<String> sha256) implements Rule {
-        LuaSourceRule {
+    /** An earlier bundled script or generated root YAML file, matched by its complete source. */
+    record SourceRule(Set<String> files, Set<String> sha256) implements Rule {
+        SourceRule {
             files = Set.copyOf(files);
             sha256 = Set.copyOf(sha256);
         }
@@ -180,7 +180,9 @@ public final class OutdatedConfigurationArchive {
 
         boolean matchesSource(String filename, byte[] source) {
             if (!files.contains(filename)) return false;
-            byte[] normalized = new String(source, StandardCharsets.UTF_8).replace("\r", "").getBytes(StandardCharsets.UTF_8);
+            String text = new String(source, StandardCharsets.UTF_8);
+            byte[] normalized = (filename.endsWith(".lua") ? text.replace("\r", "") : text.replace("\r\n", "\n"))
+                    .getBytes(StandardCharsets.UTF_8);
             try {
                 return sha256.contains(java.util.HexFormat.of().formatHex(
                         java.security.MessageDigest.getInstance("SHA-256").digest(normalized)));
@@ -319,9 +321,9 @@ public final class OutdatedConfigurationArchive {
                         throw new IOException("Supported and retired Lua hooks must not overlap: " + category);
                     selected.add(new LuaScriptRule(supported, retired));
                 } else if (rule instanceof Map<?, ?> fields && fields.keySet().equals(Set.of("files", "sha256"))) {
-                    if (category.endsWith(".yml") || category.endsWith(".yaml"))
-                        throw new IOException("A Lua source retirement rule requires a script directory: " + category);
-                    selected.add(new LuaSourceRule(readNames(fields.get("files"), "files", "[a-z0-9_-]+\\.lua"),
+                    String pattern = category.endsWith(".yml") || category.endsWith(".yaml")
+                            ? java.util.regex.Pattern.quote(category.toLowerCase(Locale.ROOT)) : "[a-z0-9_-]+\\.lua";
+                    selected.add(new SourceRule(readNames(fields.get("files"), "files", pattern),
                             readNames(fields.get("sha256"), "sha256", "[0-9a-f]{64}")));
                 } else throw new IOException("Invalid outdated configuration rule in " + category);
             }
@@ -407,11 +409,10 @@ public final class OutdatedConfigurationArchive {
                 throw new IOException("Not a regular YAML file: " + category);
             List<LuaScriptRule> luaRules = rule.getValue().stream().filter(LuaScriptRule.class::isInstance)
                     .map(LuaScriptRule.class::cast).toList();
-            List<LuaSourceRule> sourceRules = rule.getValue().stream().filter(LuaSourceRule.class::isInstance)
-                    .map(LuaSourceRule.class::cast).toList();
+            List<SourceRule> sourceRules = rule.getValue().stream().filter(SourceRule.class::isInstance)
+                    .map(SourceRule.class::cast).toList();
             List<Rule> yamlRules = rule.getValue().stream()
-                    .filter(selected -> !(selected instanceof LuaScriptRule) && !(selected instanceof LuaSourceRule)
-                            && !(selected instanceof StaleKeyRule)).toList();
+                    .filter(selected -> !(selected instanceof LuaScriptRule) && !(selected instanceof StaleKeyRule)).toList();
             for (Path path : listFiles(category, inspectedPaths, warn)) {
                 String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
                 boolean lua = name.endsWith(".lua")
@@ -564,7 +565,8 @@ public final class OutdatedConfigurationArchive {
 
     private static boolean matchesYaml(String name, byte[] source, List<Rule> rules, Yaml parser) throws IOException {
         Map<?, ?> yaml = readMapping(source, parser);
-        return rules.stream().anyMatch(rule -> rule.matches(name, yaml));
+        return rules.stream().anyMatch(rule -> rule instanceof SourceRule exact
+                ? exact.matchesSource(name, source) : rule.matches(name, yaml));
     }
 
     public static boolean isArchivePath(Path path) {
