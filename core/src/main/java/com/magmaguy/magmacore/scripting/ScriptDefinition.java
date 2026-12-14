@@ -35,6 +35,18 @@ public class ScriptDefinition {
 
     public static ScriptDefinition validate(String fileName, File sourceFile,
                                             String source, ScriptProvider provider) {
+        try {
+            String localized = provider.localizeSource(source, fileName);
+            if (!source.equals(localized)) return validateSource(fileName, sourceFile, localized, provider);
+        } catch (RuntimeException rejected) {
+            com.magmaguy.magmacore.util.Logger.warn("Could not load translated script " + fileName
+                    + ". Using its original text.");
+        }
+        return validateSource(fileName, sourceFile, source, provider);
+    }
+
+    private static ScriptDefinition validateSource(String fileName, File sourceFile,
+                                                   String source, ScriptProvider provider) {
         Globals globals = LuaEnvironmentFactory.createGlobals();
         Prototype prototype = compile(fileName, source, globals);
         LuaTable scriptTable = evaluate(fileName, prototype, globals);

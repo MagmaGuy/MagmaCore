@@ -52,6 +52,18 @@ public final class EnchantmentCatalog {
     /** Selection runs after duplicate resolution, so hosts cannot load a rejected duplicate through another owner. */
     public static EnchantmentCatalog load(String namespace, Path directory, Set<ScriptHook> supportedHooks,
                                          java.util.function.Predicate<Path> ownsDefinition) throws IOException {
+        return load(namespace, directory, supportedHooks, ownsDefinition, new Localization() {});
+    }
+
+    /** Hosts can localize display fields and script literals without changing identifiers or on-disk files. */
+    public interface Localization {
+        default String text(String id, String field, String value) { return value; }
+        default String script(String source, String fileName) { return source; }
+    }
+
+    public static EnchantmentCatalog load(String namespace, Path directory, Set<ScriptHook> supportedHooks,
+                                         java.util.function.Predicate<Path> ownsDefinition,
+                                         Localization localization) throws IOException {
         EnchantmentDefinition.requireId(namespace + ":catalog");
         if (namespace.equals("minecraft")) throw new IllegalArgumentException("Custom catalogs cannot own minecraft");
         Path root = directory.toRealPath();
@@ -63,6 +75,7 @@ public final class EnchantmentCatalog {
             public String getNamespace() { return namespace; }
             public Path getScriptDirectory() { return root; }
             public ScriptHook resolveHook(String key) { return hooks.get(key); }
+            public String localizeSource(String source, String fileName) { return localization.script(source, fileName); }
         };
         Map<String, Path> selected = selectSources(root);
         Map<String, EnchantmentDefinition> definitions = new LinkedHashMap<>();
@@ -80,12 +93,12 @@ public final class EnchantmentCatalog {
                 unknown.removeAll(FIELDS);
                 if (!unknown.isEmpty()) throw new IllegalArgumentException("Unknown fields: " + unknown);
                 if (!bool(yaml, "isEnabled", true)) continue;
-                EnchantmentDefinition definition = new EnchantmentDefinition(id, string(yaml, "name", null),
-                        string(yaml, "description", ""), integer(yaml, "maxLevel"), bool(yaml, "curse", false),
+                EnchantmentDefinition definition = new EnchantmentDefinition(id, localization.text(id, "name", string(yaml, "name", null)),
+                        localization.text(id, "description", string(yaml, "description", "")), integer(yaml, "maxLevel"), bool(yaml, "curse", false),
                         enums(yaml, "validSlots", EnchantmentDefinition.Slot.class),
                         enums(yaml, "itemTypes", EnchantmentDefinition.ItemType.class), strings(yaml, "attackKinds"),
                         strings(yaml, "requires"), strings(yaml, "conflicts"), stacking(yaml),
-                        string(yaml, "script", null), parameters(yaml), set(yaml));
+                        string(yaml, "script", null), parameters(yaml, id, localization), set(yaml));
                 if (definitions.putIfAbsent(id, definition) != null)
                     throw new IllegalArgumentException("Both .yml and .yaml define the same identity: " + id);
                 ScriptDefinition script = validatedScripts.get(definition.script());
@@ -245,10 +258,13 @@ public final class EnchantmentCatalog {
                 set.get("missingPiece") == null ? null : string(set, "missingPiece", null));
     }
 
-    private static Map<String, Object> parameters(ConfigurationSection section) {
+    private static Map<String, Object> parameters(ConfigurationSection section, String id, Localization localization) {
         Object raw = section.get("parameters");
         if (raw == null) return Map.of();
         if (!(raw instanceof ConfigurationSection parameters)) throw new IllegalArgumentException("parameters must be a mapping");
-        return parameters.getValues(false);
+        Map<String, Object> values = new LinkedHashMap<>(parameters.getValues(false));
+        values.replaceAll((key, value) -> value instanceof String text
+                ? localization.text(id, "parameters." + key, text) : value);
+        return values;
     }
 }
