@@ -27,6 +27,16 @@ public interface PacketModelEntity extends PacketEntityInterface {
         throw new UnsupportedOperationException("String modelID not supported by this implementation.");
     }
 
+    /**
+     * Shows one part of an item model that holds several, such as one bone of a model whose bones share an
+     * item definition. {@code part} is sent as the item's custom model data string at index 0, where the
+     * definition's {@code minecraft:select} on {@code minecraft:custom_model_data} picks the matching case.
+     * Tinting works as for {@link #initializeModel(Location, String)}.
+     */
+    default void initializeModel(Location location, String modelID, String part) {
+        throw new UnsupportedOperationException("Model parts not supported by this implementation.");
+    }
+
     void setScale(float scale);
 
     void setHorseLeatherArmorColor(Color color);

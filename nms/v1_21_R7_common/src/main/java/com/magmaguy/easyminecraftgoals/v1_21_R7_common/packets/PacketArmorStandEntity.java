@@ -26,6 +26,8 @@ public class PacketArmorStandEntity extends AbstractPacketEntity<ArmorStand> imp
 
     private ItemStack nmsLeatherHorseArmor;
     private org.bukkit.inventory.ItemStack leatherHorseArmor;
+    // Which case of a shared item definition this stand wears; null for an item model of its own.
+    private String modelPart;
     private ArmorStand armorStand;
 
     public PacketArmorStandEntity(Location location) {
@@ -38,6 +40,13 @@ public class PacketArmorStandEntity extends AbstractPacketEntity<ArmorStand> imp
         return new ArmorStand(EntityType.ARMOR_STAND, getNMSLevel(location));
     }
 
+    /** Wears one part of an item model that holds several; see {@link PacketModelEntity#initializeModel(Location, String, String)}. */
+    @Override
+    public void initializeModel(Location location, String modelID, String part) {
+        modelPart = part;
+        initializeModel(location, modelID);
+    }
+
     public void initializeModel(Location location, String modelID) {
         armorStand = entity;
         armorStand.setInvisible(true);
@@ -46,6 +55,12 @@ public class PacketArmorStandEntity extends AbstractPacketEntity<ArmorStand> imp
         LeatherArmorMeta itemMeta = (LeatherArmorMeta) leatherHorseArmor.getItemMeta();
         itemMeta.setItemModel(NamespacedKey.fromString(modelID));
         itemMeta.setColor(Color.WHITE);
+        if (modelPart != null) {
+            // strings[0] is what the items JSON selects on, and what Geyser matches for Bedrock viewers.
+            org.bukkit.inventory.meta.components.CustomModelDataComponent parts = itemMeta.getCustomModelDataComponent();
+            parts.setStrings(List.of(modelPart));
+            itemMeta.setCustomModelDataComponent(parts);
+        }
         leatherHorseArmor.setItemMeta(itemMeta);
 
         nmsLeatherHorseArmor = CraftBukkitBridge.asNMSCopy(leatherHorseArmor);

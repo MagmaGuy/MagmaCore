@@ -26,6 +26,8 @@ import java.util.UUID;
 public class PacketDisplayEntity extends AbstractPacketEntity<Display.ItemDisplay> implements PacketModelEntity {
 
     private ItemStack carrierItem;
+    // Which case of a shared item definition this display shows; null for an item model of its own.
+    private String modelPart;
     private net.minecraft.world.item.ItemStack nmsCarrierItem;
     private Display.ItemDisplay itemDisplay;
 
@@ -92,6 +94,7 @@ public class PacketDisplayEntity extends AbstractPacketEntity<Display.ItemDispla
         // Initialize CustomModelData component with a default white tint (index 0)
         CustomModelDataComponent cmd = meta.getCustomModelDataComponent();
         cmd.setColors(List.of(Color.WHITE)); // index 0 -> tintindex: 0 on your model
+        if (modelPart != null) cmd.setStrings(List.of(modelPart)); // index 0 -> the definition's select
         meta.setCustomModelDataComponent(cmd);
 
         carrierItem.setItemMeta(meta);
@@ -102,6 +105,16 @@ public class PacketDisplayEntity extends AbstractPacketEntity<Display.ItemDispla
         itemDisplay.setWidth(0);
         itemDisplay.setHeight(0);
         itemDisplay.setViewRange(30);
+    }
+
+    /**
+     * Shows one part of an item model that holds several. {@code part} goes into CustomModelData.strings[0],
+     * which the items JSON reads with a "minecraft:select" on "minecraft:custom_model_data".
+     */
+    @Override
+    public void initializeModel(Location location, String modelID, String part) {
+        modelPart = part;
+        initializeModel(location, modelID);
     }
 
     /**
