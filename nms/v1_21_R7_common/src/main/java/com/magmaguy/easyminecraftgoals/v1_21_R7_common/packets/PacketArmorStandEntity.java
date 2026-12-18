@@ -26,7 +26,7 @@ public class PacketArmorStandEntity extends AbstractPacketEntity<ArmorStand> imp
 
     private ItemStack nmsLeatherHorseArmor;
     private org.bukkit.inventory.ItemStack leatherHorseArmor;
-    // Which case of a shared item definition this stand wears; null for an item model of its own.
+    // Which case of a shared item definition the item being built shows; set only while it is built.
     private String modelPart;
     private ArmorStand armorStand;
 
@@ -44,7 +44,12 @@ public class PacketArmorStandEntity extends AbstractPacketEntity<ArmorStand> imp
     @Override
     public void initializeModel(Location location, String modelID, String part) {
         modelPart = part;
-        initializeModel(location, modelID);
+        try {
+            initializeModel(location, modelID);
+        } finally {
+            // Only for the item built above: a later plain initializeModel must not inherit it.
+            modelPart = null;
+        }
     }
 
     public void initializeModel(Location location, String modelID) {

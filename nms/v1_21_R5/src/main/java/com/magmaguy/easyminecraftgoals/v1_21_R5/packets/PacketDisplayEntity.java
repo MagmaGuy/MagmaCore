@@ -26,7 +26,7 @@ import java.util.UUID;
 public class PacketDisplayEntity extends AbstractPacketEntity<Display.ItemDisplay> implements PacketModelEntity {
 
     private ItemStack carrierItem;
-    // Which case of a shared item definition this display shows; null for an item model of its own.
+    // Which case of a shared item definition the item being built shows; set only while it is built.
     private String modelPart;
     private net.minecraft.world.item.ItemStack nmsCarrierItem;
     private Display.ItemDisplay itemDisplay;
@@ -114,7 +114,12 @@ public class PacketDisplayEntity extends AbstractPacketEntity<Display.ItemDispla
     @Override
     public void initializeModel(Location location, String modelID, String part) {
         modelPart = part;
-        initializeModel(location, modelID);
+        try {
+            initializeModel(location, modelID);
+        } finally {
+            // Only for the item built above: a later plain initializeModel must not inherit it.
+            modelPart = null;
+        }
     }
 
     /**
