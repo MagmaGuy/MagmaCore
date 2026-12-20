@@ -28,6 +28,7 @@ final class SetupPage implements InventoryHolder {
     final List<Button> actions = new ArrayList<>();
     final List<Choice> choices = new ArrayList<>();
     final Map<Integer, String> slots = new HashMap<>();
+    private final Map<String, Integer> positions = new HashMap<>();
     private final String title;
     private final String heading;
     private final String body;
@@ -43,6 +44,10 @@ final class SetupPage implements InventoryHolder {
 
     void button(String id, String label, Material icon, String detail) {
         actions.add(new Button(id, label, detail, icon, null));
+    }
+
+    void position(String id, int slot) {
+        positions.put(id, slot);
     }
 
     void link(String label, String url, String detail) {
@@ -140,6 +145,7 @@ final class SetupPage implements InventoryHolder {
             int i = buttons.indexOf(button);
             int slot = i < 0 ? 45 : buttons.size() > 4 ? 10 + i / 7 * 9 + i % 7
                     : centered(i, buttons.size(), size > 0 ? 4 : 3);
+            slot = positions.getOrDefault(button.id, slot);
             slots.put(slot, button.id);
             inventory.setItem(slot, columns == 4 ? languageItem(button) : item(button.icon, button.label, button.detail));
         }

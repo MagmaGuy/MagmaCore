@@ -4,6 +4,7 @@ import com.magmaguy.magmacore.initialization.PluginInitializationManager;
 import com.magmaguy.magmacore.initialization.PluginInitializationState;
 import com.magmaguy.magmacore.translations.TranslationLanguages;
 import org.bukkit.Bukkit;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
@@ -41,6 +42,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
     private Predicate<String> save;
     private String languagePermission;
     private Supplier<? extends List<? extends NightbreakManagedContent>> packages = List::of;
+    private Consumer<CommandSender> reloadContent;
 
     private NightbreakSetup(JavaPlugin plugin, String slug) {
         this.plugin = plugin;
@@ -92,8 +94,16 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         local.save = save;
     }
 
-    static void content(JavaPlugin plugin, Supplier<? extends List<? extends NightbreakManagedContent>> packages) {
-        if (local != null && local.plugin == plugin) local.packages = packages;
+    static void content(JavaPlugin plugin, Supplier<? extends List<? extends NightbreakManagedContent>> packages,
+                        Consumer<CommandSender> reload) {
+        if (local == null || local.plugin != plugin) return;
+        local.packages = packages;
+        local.reloadContent = reload;
+    }
+
+    /** Prefer a dedicated live import when the plugin has one. */
+    public static void contentReload(JavaPlugin plugin, Consumer<CommandSender> reload) {
+        if (local != null && local.plugin == plugin) local.reloadContent = reload;
     }
 
     static void ready(JavaPlugin plugin, NightbreakPluginSpec spec) {
@@ -272,7 +282,18 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
             }
             case "missing" -> player.hasPermission(spec.adminPermission())
                     ? SetupContent.missing(plugin, packages.get()).keySet() : Set.of();
-            case "download" -> SetupContent.download(plugin, spec, player, packages, request.get(1));
+            case "staged" -> {
+                if (!player.hasPermission(spec.adminPermission())) yield Set.of();
+                var files = new java.io.File(plugin.getDataFolder(), "imports").list();
+                yield files == null ? Set.of() : new TreeSet<>(Arrays.asList(files));
+            }
+            case "download" -> SetupContent.download(plugin, spec, player, packages, request.get(1),
+                    request.size() > 2 ? request.get(2) : "");
+            case "installed" -> player.hasPermission(spec.adminPermission()) ? packages.get().stream()
+                    .filter(Objects::nonNull).filter(NightbreakManagedContent::isInstalled)
+                    .map(NightbreakManagedContent::getNightbreakSlug).filter(Objects::nonNull).toList() : List.of();
+            case "import" -> player.hasPermission(spec.adminPermission()) && reloadContent != null
+                    && SetupContent.apply(plugin, request.subList(1, request.size()), reloadContent);
             default -> null;
         };
     }

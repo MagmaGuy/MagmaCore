@@ -46,16 +46,15 @@ final class SetupCopy {
         return STYLES.values().stream().map(p -> p.label + "\n§f" + p.detail).collect(Collectors.joining("\n\n"));
     }
 
-    static String content(int count, boolean linked, String summary, boolean worldEdit) {
+    static String invitation(int count, String summary, boolean worldEdit) {
         String packs = count + " free pack" + (count == 1 ? "" : "s");
         String text = count < 0 ? "I couldn't check the catalog. Try /nightbreak content later."
                 : count == 0 ? "There are no missing free packs for your plugins."
-                : linked ? packs + " available for your plugins.\nRestart to import your downloads."
                 : "I figure it takes about 7 minutes to manually install a pack.\n"
                         + (count > 1 ? "For §b" + packs + "§f, that's " + estimate(count * 7) + ".\n" : "")
                         + "\nLink your server to a free Nightbreak account,\nthen install "
                         + (count > 1 ? "all " + count : "it") + " with one click.";
-        if (!linked) text = "I made §bNightbreak.io§f so you can add my dungeons,\n"
+        text = "I made §bNightbreak.io§f so you can add my dungeons,\n"
                 + "shrines and models right here in Minecraft.\n\n" + text + "\n\n§eLinking is optional!";
         if (!summary.isBlank()) text += "\n\n" + summary;
         if (worldEdit) text += "\n§eBetterStructures needs WorldEdit before you restart.";

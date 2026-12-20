@@ -21,6 +21,7 @@ final class SetupPlan {
             .thenComparing(Comparator.naturalOrder()));
     final String revision;
     final String language;
+    final boolean pendingPlugins;
     final boolean account;
     final boolean style;
 
@@ -60,6 +61,8 @@ final class SetupPlan {
             });
         }
         style = requestStyle;
+        var installed = state.getConfigurationSection("installed");
+        pendingPlugins = installed != null && !installed.getKeys(false).isEmpty();
         account = !content.isEmpty() && player.hasPermission("nightbreak.login")
                 && !SetupContent.linked() && !state.getBoolean("accountOffered");
         revision = stamp.append(language).append(suggestions).append(account).toString();
@@ -91,13 +94,17 @@ final class SetupPlan {
         };
     }
 
-    Map<String, Peer> packs(Player player, Map<String, String> free) {
+    Map<String, Peer> packs(Player player, Map<String, SetupContent.Entry> catalog) {
         var result = new LinkedHashMap<String, Peer>();
-        if (free == null) return result;
+        if (catalog == null) return result;
         for (Peer peer : content) {
             if (!(peer.call(player, "missing") instanceof Set<?> slugs)) continue;
+            Object staged = peer.call(player, "staged");
             for (Object value : slugs) {
-                if (value instanceof String slug && peer.slug().equals(free.get(slug))) result.put(slug, peer);
+                if (value instanceof String slug && catalog.containsKey(slug)
+                        && peer.slug().equals(catalog.get(slug).owner())
+                        && !(staged instanceof Set<?> files && files.contains(catalog.get(slug).fileName())))
+                    result.put(slug, peer);
             }
         }
         return result;

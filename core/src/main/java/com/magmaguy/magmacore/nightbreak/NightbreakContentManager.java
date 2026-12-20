@@ -142,11 +142,11 @@ public class NightbreakContentManager {
                               Player player,
                               OperationGate publicationGate,
                               Consumer<Boolean> onComplete) {
-        downloadAsync(ownerPlugin, slug, destinationFolder, player, publicationGate, null, onComplete);
+        downloadAsync(ownerPlugin, slug, destinationFolder, player, publicationGate, null, null, onComplete);
     }
 
     static void downloadAsync(JavaPlugin ownerPlugin, String slug, File destinationFolder, Player player,
-                              OperationGate publicationGate, BooleanSupplier freeInstallAllowed,
+                              OperationGate publicationGate, String installFile, BooleanSupplier installAllowed,
                               Consumer<Boolean> onComplete) {
         BooleanSupplier operationCurrent = publicationGate == null
                 ? () -> true
@@ -162,8 +162,9 @@ public class NightbreakContentManager {
             return;
         }
 
-        // A setup batch requires a fresh access decision for each missing free pack.
-        if (freeInstallAllowed != null) accessCache.remove(slug);
+        // A library selection is only a preview. Recheck the linked account before each download.
+        var selectedAccount = NightbreakAccount.getInstance();
+        if (installAllowed != null) accessCache.remove(slug);
         checkAccessAsync(ownerPlugin, slug, operationCurrent, accessInfo -> {
             if (!operationCurrent.getAsBoolean()) {
                 return;
@@ -183,17 +184,14 @@ public class NightbreakContentManager {
                 return;
             }
 
-            if (freeInstallAllowed != null && (!freeInstallAllowed.getAsBoolean()
-                    || !"free".equals(accessInfo.accessSource))) {
+            if (installAllowed != null && (!installAllowed.getAsBoolean()
+                    || selectedAccount != NightbreakAccount.getInstance() || !slug.equals(accessInfo.slug))) {
                 onComplete.accept(false);
                 return;
             }
 
             // Get version info for filename
-            NightbreakAccount.VersionInfo versionInfo = versionCache.get(slug);
-            String fileName = versionInfo != null && versionInfo.fileName != null
-                ? versionInfo.fileName
-                : slug + ".zip";
+            String fileName = installFile == null ? downloadName(slug) : installFile;
 
             Path destinationRoot = destinationFolder.toPath().toAbsolutePath().normalize();
             Path destinationFile = destinationRoot.resolve(fileName).normalize();
@@ -217,7 +215,8 @@ public class NightbreakContentManager {
                     Files.createDirectories(destinationRoot);
                     temporaryFile = Files.createTempFile(destinationRoot, ".nightbreak-", ".download");
                     NightbreakAccount account = NightbreakAccount.getInstance();
-                    boolean downloaded = account != null && account.download(slug, temporaryFile.toFile(), null,
+                    boolean downloaded = account != null && (installAllowed == null || account == selectedAccount)
+                            && account.download(slug, temporaryFile.toFile(), null,
                             (bytesDownloaded, totalBytes) -> {
                                 if (!operationCurrent.getAsBoolean()) return;
                                 // Throttle progress updates to every 2 seconds
@@ -234,7 +233,8 @@ public class NightbreakContentManager {
                                 }
                             });
 
-                    if (downloaded && operationCurrent.getAsBoolean()) {
+                    if (downloaded && operationCurrent.getAsBoolean()
+                            && (installAllowed == null || selectedAccount == NightbreakAccount.getInstance())) {
                         success = publicationGate == null
                                 ? publishDownloadedFile(temporaryFile, destinationFile)
                                 : publicationGate.publish(temporaryFile, destinationFile);
@@ -253,6 +253,11 @@ public class NightbreakContentManager {
                 }
             });
         });
+    }
+
+    static String downloadName(String slug) {
+        var version = versionCache.get(slug);
+        return version != null && version.fileName != null ? version.fileName : slug + ".zip";
     }
 
     private static boolean publishDownloadedFile(Path temporaryFile, Path destinationFile) throws IOException {

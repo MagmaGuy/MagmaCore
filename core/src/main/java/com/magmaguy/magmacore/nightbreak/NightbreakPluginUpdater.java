@@ -381,7 +381,7 @@ public final class NightbreakPluginUpdater {
                                                                                                 Consumer<CommandSender> reloadAction) {
         if (plugin == null || spec == null || packagesSupplier == null || !spec.hasContentPackages()) return;
         NightbreakChangelogManager.registerContentSupplier(plugin, packagesSupplier);
-        NightbreakSetup.content(plugin, packagesSupplier);
+        NightbreakSetup.content(plugin, packagesSupplier, reloadAction);
         String key = cacheKey(plugin, spec);
         long generation = currentGeneration(plugin);
         String runningKey = key + "#" + generation;

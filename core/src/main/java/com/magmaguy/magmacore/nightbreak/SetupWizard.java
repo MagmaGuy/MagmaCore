@@ -143,7 +143,7 @@ final class SetupWizard implements Listener {
 
     enum Step { LANGUAGE, STYLE, PLUGINS, CONFIRM, ACCOUNT }
 
-    private final class Session {
+    final class Session {
         final Player player;
         final boolean inventory;
         final SetupPlan initial;
@@ -416,7 +416,7 @@ final class SetupWizard implements Listener {
             if (!view.pending.isEmpty())
                 button(next, "setup", "§aFinish server setup", Material.WRITABLE_BOOK, "Resume setup", this::begin);
             if (!view.content.isEmpty())
-                button(next, "content", "§bContent", Material.CHEST, "Manage free packs", this::content);
+                button(next, "content", "§bContent", Material.CHEST, "Browse and install content for your plugins", this::content);
             if (player.hasPermission("nightbreak.plugins"))
                 button(next, "plugins", "Plugins", Material.COMPASS, "Browse the plugin catalog", () -> run("nightbreak plugins"));
             view.notices.forEach((label, peer) -> button(next, "notice" + next.actions.size(), "§e" + label,
@@ -444,36 +444,27 @@ final class SetupWizard implements Listener {
                 end("§7No content to manage here.");
                 return;
             }
-            catalog(free -> {
-                var view = plan(player);
-                var packs = view.packs(player, free);
-                boolean linked = SetupContent.linked();
-                int count = free == null ? -1 : packs.size();
-                var next = new SetupPage(steps.isEmpty() ? "Content" : title(),
-                        linked ? "Free content" : "Easily install content",
-                        SetupCopy.content(count, linked, summary, worldEdit), 3);
-                if (!linked && player.hasPermission("nightbreak.login")) {
+            if (SetupContent.linked()) {
+                new SetupLibrary(plugin, this, NightbreakAccount.getInstance()).open();
+                return;
+            }
+            catalog(false, free -> {
+                if (SetupContent.linked()) {
+                    content();
+                    return;
+                }
+                int count = free == null ? -1 : plan(player).packs(player, free).size();
+                var next = new SetupPage(steps.isEmpty() ? "Content" : title(), "Easily install content",
+                        SetupCopy.invitation(count, summary, worldEdit), 3);
+                if (player.hasPermission("nightbreak.login")) {
                     if (!steps.isEmpty()) state.update(settings -> settings.set("accountOffered", true));
                     button(next, "link", "§aLink free account", Material.EMERALD,
-                            SetupCopy.content(count, false, "", false), () -> {
+                            SetupCopy.invitation(count, "", false), () -> {
                                 end("");
                                 NightbreakSetup.link(player, plugin, inventory);
                             });
                 }
-                if (linked && count > 0) button(next, "packs", "§aInstall all " + count + " free pack" + (count == 1 ? "" : "s"),
-                        Material.CHEST, "Download missing free packs for the next restart", () -> {
-                            if (!reserve()) return;
-                            player.sendMessage("§6Nightbreak §8· §7Checking free packs…");
-                            catalog(latest -> {
-                                var remaining = plan(player).packs(player, latest);
-                                if (!remaining.equals(packs) || !SetupContent.linked()) {
-                                    end("§eAvailable packs changed. Review /nightbreak content.");
-                                    return;
-                                }
-                                download(new ArrayDeque<>(remaining.entrySet()), 0, count);
-                            });
-                        });
-                next.link(count == 0 || linked ? "§bBrowse content" : "§cI'll do it manually", CONTENT_URL, "Browse packs on Nightbreak.io");
+                next.link(count == 0 ? "§bBrowse content" : "§cI'll do it manually", CONTENT_URL, "Browse packs on Nightbreak.io");
                 button(next, "exit", "Finish for now", Material.OAK_DOOR, "Return with /nightbreak content", () -> end(""));
                 if (worldEdit) next.link("§bGet WorldEdit", NightbreakPluginCatalog.find("worldedit").orElseThrow().downloadPageUrl(),
                         "BetterStructures needs WorldEdit before you restart.");
@@ -481,30 +472,19 @@ final class SetupWizard implements Listener {
             });
         }
 
-        void catalog(Consumer<Map<String, String>> action) {
+        void catalog(boolean linked, Consumer<Map<String, SetupContent.Entry>> action) {
             Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-                var free = SetupContent.free();
-                sync(() -> action.accept(free));
+                var catalog = SetupContent.catalog(linked);
+                sync(() -> action.accept(catalog));
             });
         }
 
-        void download(Deque<Map.Entry<String, Peer>> pending, int success, int total) {
-            if (writing != this) return;
-            if (pending.isEmpty() || !SetupContent.linked()) {
-                end("§6Nightbreak §8· §f" + success + "/" + total + " free packs downloaded."
-                        + (success > 0 ? " Restart to import." : "") + (success < total ? " Review /nightbreak content." : ""));
-                return;
-            }
-            var item = pending.removeFirst();
-            Object request = item.getValue().call(player, "download", item.getKey());
-            if (request instanceof CompletableFuture<?> future) {
-                future.whenComplete((ok, error) -> sync(() ->
-                        download(pending, success + (Boolean.TRUE.equals(ok) ? 1 : 0), total)));
-            } else download(pending, success, total);
+        SetupPlan snapshot() {
+            return plan(player);
         }
     }
 
-    private static String name(String slug) {
+    static String name(String slug) {
         return NightbreakPluginCatalog.find(slug).orElseThrow().displayName();
     }
 }

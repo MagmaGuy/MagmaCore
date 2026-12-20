@@ -698,8 +698,8 @@ public class NightbreakAccount {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
-    static String publicContent() {
-        return httpGetPublic(baseUrl() + "/api/dlc", false);
+    static String publicContent(boolean all) {
+        return httpGetPublic(baseUrl() + (all ? "/api/dlc/all" : "/api/dlc"), false);
     }
 
     private static String httpGetPublic(String urlString, boolean logFailures) {
