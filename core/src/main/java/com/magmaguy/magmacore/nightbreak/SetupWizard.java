@@ -539,9 +539,28 @@ final class SetupWizard implements Listener {
         void updates() {
             actions.clear();
             var view = snapshot();
-            var next = new SetupPage("Updates", view.updates.isEmpty() ? "No updates available" : "Available updates", "", 1);
-            view.updates.forEach((slug, description) -> button(next, slug, "§e" + name(slug) + " · Update",
-                    Material.BOOK, description, () -> run(view.manage.get(slug) + " setup")));
+            int count = view.updateCount();
+            boolean linked = SetupContent.linked();
+            boolean jars = view.updates.values().stream().anyMatch(u -> u.permitted() && u.version() != null);
+            String body = count == 0 ? "" : jars
+                    ? "In-game plugin updates require a Nightbreak or Patreon subscription. Only packs you can access will update."
+                    : "Only installed packs your account can access will update.";
+            var next = new SetupPage("Updates", view.updates.isEmpty() ? "No updates available" : "Available updates", body, 1);
+            if (count > 0 && linked) {
+                var account = NightbreakAccount.getInstance();
+                button(next, "updateAll", "§aUpdate all (" + count + (count == 1 ? " update)" : " updates)"),
+                        Material.EMERALD, "Update what you can access. Affected plugins may reload.",
+                        () -> new SetupUpdateAll(plugin, this, view, account).start());
+            } else if (count > 0 && player.hasPermission("nightbreak.login")) {
+                button(next, "linkUpdates", "§aLink account to update all", Material.EMERALD,
+                        (jars ? "Plugin updates require a subscription. " : "") + "Linking returns you here before anything downloads.", () -> {
+                            end("");
+                            NightbreakSetup.link(player, plugin, inventory, true);
+                        });
+            }
+            view.updates.forEach((slug, update) -> button(next, slug, "§e" + name(slug) + " §7· §f" + update.label(),
+                    icon(slug), (update.version() == null ? "" : "Plugin " + update.version() + "\n")
+                            + "Open /" + view.manage.get(slug) + " setup", () -> run(view.manage.get(slug) + " setup")));
             button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
             show(next);
         }

@@ -18,6 +18,7 @@ final class SetupImports {
     private final int total;
     private final Map<String, Map<String, String>> files = new LinkedHashMap<>();
     private final Deque<String> pending = new ArrayDeque<>();
+    private Runnable onApplied;
     private long deadline;
 
     SetupImports(Player player, int total) {
@@ -30,6 +31,11 @@ final class SetupImports {
     }
 
     void start() {
+        start(this::reportInstalls);
+    }
+
+    void start(Runnable onApplied) {
+        this.onApplied = onApplied;
         // Shrines can trigger an EliteMobs reload, which may import its queued packs too.
         // Let that finish before deciding whether EliteMobs still needs its own reload.
         pending.addAll(files.keySet());
@@ -42,7 +48,7 @@ final class SetupImports {
     private void advance() {
         if (!player.isOnline()) return;
         if (System.nanoTime() >= deadline) {
-            finish();
+            onApplied.run();
             return;
         }
         for (String slug : files.keySet()) {
@@ -72,10 +78,10 @@ final class SetupImports {
                 owner.getLogger().warning("Could not apply Nightbreak content: " + failure.getMessage());
             }
         }
-        finish();
+        onApplied.run();
     }
 
-    private void finish() {
+    private void reportInstalls() {
         int installed = 0;
         var check = new ArrayList<String>();
         var peers = NightbreakSetup.peers();

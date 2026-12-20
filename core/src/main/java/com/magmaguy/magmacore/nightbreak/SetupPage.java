@@ -107,7 +107,8 @@ final class SetupPage implements InventoryHolder {
             var control = ActionButton.of(button.label, action).width(width);
             if (!SetupCopy.LANGUAGES.containsKey(button.id) && !button.detail.isBlank() && !body.contains(button.detail))
                 control.tooltip(button.detail);
-            if (button.id.equals("back")) dialog.exitAction(control);
+            // A multi-action dialog needs at least one regular button, even on an empty list.
+            if (button.id.equals("back") && actions.size() > 1) dialog.exitAction(control);
             else dialog.addAction(control);
         }
         DialogManager.sendDialog(player, dialog, this);

@@ -17,7 +17,20 @@ final class SetupPlan {
     final Map<String, Peer> notices = new LinkedHashMap<>();
     final Map<String, String> changelogs = new LinkedHashMap<>();
     final boolean changelogsMuted;
-    final Map<String, String> updates = new LinkedHashMap<>();
+    final Map<String, Update> updates = new LinkedHashMap<>();
+
+    record Update(Peer owner, String version, int packs, Map<String, Integer> installed, boolean permitted) {
+        int count() {
+            return (version == null ? 0 : 1) + packs;
+        }
+
+        String label() {
+            var parts = new ArrayList<String>();
+            if (version != null) parts.add("1 plugin");
+            if (packs > 0) parts.add(packs + (packs == 1 ? " pack" : " packs"));
+            return String.join(", ", parts);
+        }
+    }
     final Map<String, Set<String>> suggestions = new TreeMap<>(Comparator.comparingInt(SetupPlan::priority)
             .thenComparing(Comparator.naturalOrder()));
     final String revision;
@@ -49,9 +62,14 @@ final class SetupPlan {
             });
             if (view.containsKey("notes")) changelogs.put(slug, view.get("notes"));
             if (view.containsKey("version") || view.containsKey("updates")) {
-                String description = view.containsKey("version") ? "Plugin " + view.get("version") : "";
-                if (view.containsKey("updates")) description += "  " + view.get("updates") + " pack update(s)";
-                updates.put(slug, description.trim());
+                var installed = new LinkedHashMap<String, Integer>();
+                view.forEach((key, value) -> {
+                    if (key.startsWith("pack.")) installed.put(key.substring(5), Integer.parseInt(value));
+                });
+                int packs = Integer.parseInt(view.getOrDefault("updates", "0"));
+                // Older participants still offer their individual setup command.
+                updates.put(slug, new Update(peer, view.get("version"), packs, installed,
+                        view.containsKey("batch") && packs == installed.size()));
             }
             if (player.hasPermission("nightbreak.install")) view.forEach((key, source) -> {
                 if (!key.startsWith("suggest.")) return;
@@ -129,5 +147,9 @@ final class SetupPlan {
 
     static String changelogPreference(Player player) {
         return "muteChangelogs." + player.getUniqueId();
+    }
+
+    int updateCount() {
+        return updates.values().stream().filter(Update::permitted).mapToInt(Update::count).sum();
     }
 }

@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
@@ -12,7 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Only missing packages that the running plugin can import belong in setup. */
+/** Keeps first installs and updates disjoint, sharing the guarded download and import path. */
 final class SetupContent {
     private SetupContent() {}
 
@@ -85,14 +86,36 @@ final class SetupContent {
         return result;
     }
 
+    static Map<String, NightbreakManagedContent> updates(List<? extends NightbreakManagedContent> packages) {
+        var result = new LinkedHashMap<String, NightbreakManagedContent>();
+        for (var pack : packages) {
+            if (pack == null || !pack.isOutOfDate() || !pack.isInstalled() || NightbreakContentManager.isUnreleased(pack)) continue;
+            String slug = pack.getNightbreakSlug();
+            if (slug != null && slug.matches("[a-zA-Z0-9_-]+")) result.putIfAbsent(slug, pack);
+        }
+        return result;
+    }
+
     static CompletableFuture<String> download(JavaPlugin plugin, NightbreakPluginSpec spec, Player player,
             Supplier<? extends List<? extends NightbreakManagedContent>> packages, String slug, String catalogFile) {
+        return download(plugin, spec, player, packages, slug, catalogFile, null);
+    }
+
+    static CompletableFuture<String> download(JavaPlugin plugin, NightbreakPluginSpec spec, Player player,
+            Supplier<? extends List<? extends NightbreakManagedContent>> packages, String slug, String catalogFile,
+            Integer installedVersion) {
+        boolean update = installedVersion != null;
         String file = catalogFile.isBlank() ? NightbreakContentManager.downloadName(slug) : catalogFile;
         var imports = new File(plugin.getDataFolder(), "imports");
-        if (!validName(file, plugin.getName().toLowerCase(Locale.ROOT)) || new File(imports, file).exists())
+        if (!validName(file, plugin.getName().toLowerCase(Locale.ROOT)) || new File(imports, file).exists()
+                || update && new File(imports, slug + ".zip").exists())
             return CompletableFuture.completedFuture(null);
         var guard = NightbreakPluginStateRegistry.getBulkOperationGuard(plugin);
-        var content = missing(plugin, packages.get()).get(slug);
+        Supplier<NightbreakManagedContent> candidate = () -> (update ? updates(packages.get())
+                : missing(plugin, packages.get())).get(slug);
+        var content = candidate.get();
+        if (update && (content == null || content.getLocalVersion() != installedVersion))
+            return CompletableFuture.completedFuture(null);
         if (content == null || !linked() || !player.isOnline() || !player.hasPermission(spec.adminPermission())
                 || !guard.compareAndSet(false, true)) return CompletableFuture.completedFuture(null);
         var result = new CompletableFuture<String>();
@@ -101,10 +124,15 @@ final class SetupContent {
         var gate = NightbreakBulkDownloader.firstInstallGate(plugin);
         try {
             NightbreakContentManager.downloadAsync(plugin, slug, imports, null, gate, file,
-                    () -> NightbreakAccount.getInstance() == account && player.isOnline() && player.hasPermission(spec.adminPermission())
-                            && missing(plugin, packages.get()).containsKey(slug), success -> {
+                    () -> {
+                        if (NightbreakAccount.getInstance() != account || !player.isOnline()
+                                || !player.hasPermission(spec.adminPermission())) return false;
+                        var current = candidate.get();
+                        return current != null && (!update || current.getLocalVersion() == installedVersion);
+                    }, success -> {
                         if (!success || !gate.isCurrent()) {
-                            result.complete(null);
+                            var access = update ? NightbreakContentManager.getAccessCache().get(slug) : null;
+                            result.complete(access != null && !access.isError() && !access.hasAccess ? "NO_ACCESS" : null);
                             return;
                         }
                         try {
@@ -122,10 +150,19 @@ final class SetupContent {
 
     // All plugin importers scan the entire folder. Never apply a different pending update
     // or an administrator's manual import as a side effect of this selection.
-    static boolean apply(JavaPlugin plugin, List<String> files, Consumer<CommandSender> reload) {
-        File[] staged = new File(plugin.getDataFolder(), "imports").listFiles(file ->
+    private static File[] stagedImports(Plugin plugin) {
+        return new File(plugin.getDataFolder(), "imports").listFiles(file ->
                 file.getName().endsWith(".zip") || file.getName().endsWith(".bbmodel")
                         || new File(file, "pack.meta").isFile());
+    }
+
+    static boolean hasPendingImports(Plugin plugin) {
+        File[] files = stagedImports(plugin);
+        return files != null && files.length > 0;
+    }
+
+    static boolean apply(JavaPlugin plugin, List<String> files, Consumer<CommandSender> reload) {
+        File[] staged = stagedImports(plugin);
         if (staged == null || staged.length == 0) return false;
         for (var file : staged) if (!files.contains(file.getName())) return false;
         var guard = NightbreakPluginStateRegistry.getBulkOperationGuard(plugin);

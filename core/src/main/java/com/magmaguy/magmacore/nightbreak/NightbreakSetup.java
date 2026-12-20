@@ -174,10 +174,20 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
     }
 
     static void link(Player player, JavaPlugin presenter, boolean inventory) {
+        link(player, presenter, inventory, false);
+    }
+
+    static void link(Player player, JavaPlugin presenter, boolean inventory, boolean updates) {
         if (!player.hasPermission("nightbreak.login")) return;
         // The command owner also handles confirmation, even when it is a different shaded copy.
-        player.setMetadata(LINK, new FixedMetadataValue(presenter, inventory));
-        Bukkit.getScheduler().runTaskLater(presenter, () -> player.removeMetadata(LINK, presenter), 35L * 60 * 20);
+        for (var previous : player.getMetadata(LINK))
+            if (previous.getOwningPlugin() != null) player.removeMetadata(LINK, previous.getOwningPlugin());
+        String target = (updates ? "updates" : "content") + (inventory ? " inventory" : "");
+        var marker = new FixedMetadataValue(presenter, target);
+        player.setMetadata(LINK, marker);
+        Bukkit.getScheduler().runTaskLater(presenter, () -> {
+            if (player.getMetadata(LINK).contains(marker)) player.removeMetadata(LINK, presenter);
+        }, 35L * 60 * 20);
         player.performCommand("nightbreaklogin");
     }
 
@@ -188,7 +198,9 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
             player.removeMetadata(LINK, owner);
             if (!player.hasPermission("nightbreak.login")) return false;
             player.sendMessage("§aNightbreak account linked. §7Disconnect with /nightbreaklogout.");
-            command(player, marker.asBoolean() ? new String[]{"content", "inventory"} : new String[]{"content"});
+            String page = marker.asString().startsWith("updates") ? "updates" : "content";
+            boolean inventory = marker.asBoolean() || marker.asString().endsWith(" inventory");
+            command(player, inventory ? new String[]{page, "inventory"} : new String[]{page});
             return true;
         }
         return false;
@@ -229,10 +241,11 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
             view.put("manage", spec.rootCommand());
             var check = NightbreakPluginUpdater.getCachedUpdateCheck(plugin, spec).check();
             if (check != null && check.updateAvailable()) view.put("version", String.valueOf(check.remoteVersion()));
+            if (player.hasPermission(spec.adminPermission())) view.put("batch", "true");
             if (spec.hasContentPackages()) {
-                long updates = packages.get().stream().filter(Objects::nonNull)
-                        .filter(c -> c.isInstalled() && c.isOutOfDate()).count();
-                if (updates > 0) view.put("updates", String.valueOf(updates));
+                var updates = SetupContent.updates(packages.get());
+                if (!updates.isEmpty()) view.put("updates", Integer.toString(updates.size()));
+                updates.forEach((key, pack) -> view.put("pack." + key, Integer.toString(pack.getLocalVersion())));
             }
         }
         if (spec.hasContentPackages() && player.hasPermission(spec.adminPermission())) view.put("content", slug);
@@ -294,6 +307,22 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
             }
             case "download" -> SetupContent.download(plugin, spec, player, packages, request.get(1),
                     request.size() > 2 ? request.get(2) : "");
+            case "updatePack" -> SetupContent.download(plugin, spec, player, packages, request.get(1),
+                    request.get(2), Integer.valueOf(request.get(3)));
+            case "packVersions" -> {
+                var versions = new HashMap<String, Integer>();
+                if (player.hasPermission(spec.adminPermission())) for (var pack : packages.get()) {
+                    if (pack != null && pack.getNightbreakSlug() != null && pack.isInstalled())
+                        versions.put(pack.getNightbreakSlug(), pack.getLocalVersion());
+                }
+                yield versions;
+            }
+            case "stageUpdate" -> player.isOnline() && player.hasPermission(spec.adminPermission())
+                    ? NightbreakPluginUpdater.stageUpdate(plugin, spec, request.get(1)) : null;
+            case "updateMode" -> NightbreakPluginHotSwap.applyMode(plugin);
+            case "applyUpdate" -> player.isOnline() && player.hasPermission(spec.adminPermission())
+                    ? (Function<Runnable, String>) next -> NightbreakPluginHotSwap.applyBatchUpdate(plugin, request.get(1), next)
+                    : null;
             case "installed" -> player.hasPermission(spec.adminPermission()) ? packages.get().stream()
                     .filter(Objects::nonNull).filter(NightbreakManagedContent::isInstalled)
                     .map(NightbreakManagedContent::getNightbreakSlug).filter(Objects::nonNull).toList() : List.of();

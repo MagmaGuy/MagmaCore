@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -102,7 +103,32 @@ public final class NightbreakPluginHotSwap {
      *                 running version, because the source already proved the bytes differ
      */
     static boolean applyStagedUpdate(JavaPlugin plugin, CommandSender sender, boolean devBuild) {
-        PlanResult result = plan(plugin, devBuild);
+        return scheduleSwap(plugin, sender, plan(plugin, devBuild), null);
+    }
+
+    static String applyBatchUpdate(JavaPlugin plugin, String version, Runnable next) {
+        String mode = applyMode(plugin);
+        if (MODE_NEVER.equals(mode)) return "restart";
+        PlanResult result = plan(plugin);
+        if (!canApplyBatch(result, version)) return "restart";
+        if (MODE_WHEN_EMPTY.equals(mode) && !Bukkit.getOnlinePlayers().isEmpty()) {
+            whenEmpty(plugin, version);
+            return "waiting";
+        }
+        return scheduleSwap(plugin, null, result, next) ? "applying" : "restart";
+    }
+
+    private static boolean canApplyBatch(PlanResult result, String version) {
+        if (result.plan() == null || !version.equals(result.plan().stagedVersion())) return false;
+        // A live swap also starts the importers of every dependent it reloads.
+        for (String name : result.plan().loadOrder()) {
+            Plugin owner = Bukkit.getPluginManager().getPlugin(name);
+            if (owner == null || SetupContent.hasPendingImports(owner)) return false;
+        }
+        return true;
+    }
+
+    private static boolean scheduleSwap(JavaPlugin plugin, CommandSender sender, PlanResult result, Runnable next) {
         if (result.plan() == null) {
             if (sender != null) Logger.sendSimpleMessage(sender, "&c" + result.refusal());
             return false;
@@ -124,7 +150,12 @@ public final class NightbreakPluginHotSwap {
 
         System.setProperty(PluginHotSwapRoutine.ACTIVE_PROPERTY, plan.targetName());
         try {
-            Bukkit.getScheduler().runTask(plugin, routine);
+            if (next == null) Bukkit.getScheduler().runTask(plugin, routine);
+            else {
+                // Only JDK frames around the detached routine. It can unload this very plugin.
+                CompletableFuture.runAsync(routine, task -> Bukkit.getScheduler().runTask(plugin, task))
+                        .thenRun(next);
+            }
         } catch (RuntimeException exception) {
             System.clearProperty(PluginHotSwapRoutine.ACTIVE_PROPERTY);
             throw exception;
@@ -160,14 +191,20 @@ public final class NightbreakPluginHotSwap {
             return false;
         }
         Logger.sendSimpleMessage(recipient, "&7The plugin update will be applied the next time no players are online.");
+        whenEmpty(plugin, null);
+        return true;
+    }
+
+    private static void whenEmpty(JavaPlugin plugin, String version) {
         // Owned by the running plugin, so a restart or swap cancels it.
         int[] taskId = {-1};
         taskId[0] = Bukkit.getScheduler().scheduleSyncRepeatingTask(plugin, () -> {
-            if (!Bukkit.getOnlinePlayers().isEmpty()) return;
+            if (!Bukkit.getOnlinePlayers().isEmpty() || System.getProperty(PluginHotSwapRoutine.ACTIVE_PROPERTY) != null) return;
             Bukkit.getScheduler().cancelTask(taskId[0]);
-            applyStagedUpdate(plugin, Bukkit.getConsoleSender());
+            PlanResult result = plan(plugin);
+            if (version == null || canApplyBatch(result, version))
+                scheduleSwap(plugin, Bukkit.getConsoleSender(), result, null);
         }, WHEN_EMPTY_CHECK_TICKS, WHEN_EMPTY_CHECK_TICKS);
-        return true;
     }
 
     static String applyMode(JavaPlugin plugin) {

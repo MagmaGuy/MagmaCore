@@ -34,6 +34,7 @@ import java.util.Objects;
 import java.util.Scanner;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -463,15 +464,43 @@ public final class NightbreakPluginUpdater {
                                                   boolean skipIfAlreadyStaged,
                                                   boolean reportUpToDate,
                                                   Consumer<PluginUpdateDownload> callback) {
+        downloadPluginUpdateAsync(plugin, spec, sender, skipIfAlreadyStaged, reportUpToDate, callback, null);
+    }
+
+    private record BatchRequest(String version, NightbreakAccount account, CompletableFuture<String> result) {
+        boolean current() {
+            return !result.isDone() && account != null && account == NightbreakAccount.getInstance();
+        }
+    }
+
+    // The setup coordinator owns activation and sends a single result for the entire batch.
+    static CompletableFuture<String> stageUpdate(JavaPlugin plugin, NightbreakPluginSpec spec, String version) {
+        var batch = new BatchRequest(version, NightbreakAccount.getInstance(), new CompletableFuture<>());
+        downloadPluginUpdateAsync(plugin, spec, null, true, false, null, batch);
+        return batch.result();
+    }
+
+    private static void downloadPluginUpdateAsync(JavaPlugin plugin, NightbreakPluginSpec spec, CommandSender sender,
+                                                  boolean skipIfAlreadyStaged, boolean reportUpToDate,
+                                                  Consumer<PluginUpdateDownload> callback, BatchRequest batch) {
         long generation = currentGeneration(plugin);
         NightbreakPluginAsyncWorkTracker.Work work = registerAsyncWork(plugin, generation);
-        if (work == null) return;
+        if (work == null) {
+            if (batch != null) batch.result().complete(DownloadStatus.DOWNLOAD_FAILED.name());
+            return;
+        }
+        // Shutdown can cancel a queued task before its body gets a chance to run.
+        if (batch != null) work.completion().thenRun(() -> batch.result().complete(DownloadStatus.DOWNLOAD_FAILED.name()));
         try {
             var task = Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
                 if (!work.start()) return;
                 try {
                     if (!isCurrentGeneration(plugin, generation)) return;
-                    PluginUpdateDownload result = downloadPluginUpdate(plugin, spec, sender, generation, skipIfAlreadyStaged);
+                    PluginUpdateDownload result = downloadPluginUpdate(plugin, spec, sender, generation, skipIfAlreadyStaged, batch);
+                    if (batch != null) {
+                        batch.result().complete(result.status().name());
+                        return;
+                    }
                     if (!isCurrentGeneration(plugin, generation)) return;
                     Bukkit.getScheduler().runTask(plugin, () -> {
                         if (!isCurrentGeneration(plugin, generation)) return;
@@ -498,14 +527,15 @@ public final class NightbreakPluginUpdater {
     static PluginUpdateDownload downloadPluginUpdate(JavaPlugin plugin,
                                                      NightbreakPluginSpec spec,
                                                      CommandSender sender) {
-        return downloadPluginUpdate(plugin, spec, sender, currentGeneration(plugin), false);
+        return downloadPluginUpdate(plugin, spec, sender, currentGeneration(plugin), false, null);
     }
 
     private static PluginUpdateDownload downloadPluginUpdate(JavaPlugin plugin,
                                                               NightbreakPluginSpec spec,
                                                               CommandSender sender,
                                                               long generation,
-                                                              boolean skipIfAlreadyStaged) {
+                                                              boolean skipIfAlreadyStaged,
+                                                              BatchRequest batch) {
         String runningKey = cacheKey(plugin, spec);
         if (!RUNNING_PLUGIN_DOWNLOADS.add(runningKey)) {
             return new PluginUpdateDownload(
@@ -518,7 +548,7 @@ public final class NightbreakPluginUpdater {
         }
         try {
             return performPluginUpdateDownload(
-                    plugin, spec, sender, generation, skipIfAlreadyStaged);
+                    plugin, spec, sender, generation, skipIfAlreadyStaged, batch);
         } finally {
             RUNNING_PLUGIN_DOWNLOADS.remove(runningKey);
         }
@@ -529,7 +559,7 @@ public final class NightbreakPluginUpdater {
             NightbreakPluginSpec spec,
             CommandSender sender,
             long generation,
-            boolean skipIfAlreadyStaged) {
+            boolean skipIfAlreadyStaged, BatchRequest batch) {
         if (!isCurrentGeneration(plugin, generation)) {
             return new PluginUpdateDownload(
                     DownloadStatus.DOWNLOAD_FAILED,
@@ -555,6 +585,10 @@ public final class NightbreakPluginUpdater {
                 remoteVersion,
                 downloadPageUrl,
                 versionInfo));
+        if (batch != null && (!batch.version().equals(remoteVersion) || !batch.current())) {
+            return new PluginUpdateDownload(DownloadStatus.DOWNLOAD_FAILED,
+                    localVersion, remoteVersion, downloadPageUrl, null, "The selected update or account changed.");
+        }
         if (compareVersions(remoteVersion, localVersion) <= 0) {
             return new PluginUpdateDownload(DownloadStatus.UP_TO_DATE,
                     localVersion, remoteVersion, downloadPageUrl, null, null);
@@ -569,7 +603,7 @@ public final class NightbreakPluginUpdater {
                     localVersion, remoteVersion, downloadPageUrl, null, null);
         }
 
-        NightbreakAccount account = NightbreakAccount.getInstance();
+        NightbreakAccount account = batch == null ? NightbreakAccount.getInstance() : batch.account();
         if (account == null) {
             return new PluginUpdateDownload(DownloadStatus.NO_TOKEN,
                     localVersion, remoteVersion, downloadPageUrl, null, null);
@@ -601,6 +635,10 @@ public final class NightbreakPluginUpdater {
                 return new PluginUpdateDownload(DownloadStatus.ALREADY_DOWNLOADED,
                         localVersion, remoteVersion, downloadPageUrl, downloadedFile, null);
             }
+            if (batch != null && downloadedFile.exists()) {
+                return new PluginUpdateDownload(DownloadStatus.DOWNLOAD_FAILED,
+                        localVersion, remoteVersion, downloadPageUrl, null, "Another update is already staged.");
+            }
         }
         File legacyTempFile =
                 new File(updateFolder, targetName + ".download");
@@ -628,7 +666,7 @@ public final class NightbreakPluginUpdater {
                     Logger.sendSimpleMessage(sender, "&7[" + spec.displayName() + "] Downloading plugin update... " + progress);
                 }
             });
-        });
+        }, () -> batch == null || !batch.result().isDone() && isCurrentGeneration(plugin, generation));
 
         if (!downloadResult.success || !tempFile.exists()) {
             if (tempFile.exists()) tempFile.delete();
@@ -663,7 +701,7 @@ public final class NightbreakPluginUpdater {
         }
 
         synchronized (PLUGIN_LIFECYCLE_LOCK) {
-            if (currentGenerationLocked(plugin) != generation) {
+            if (currentGenerationLocked(plugin) != generation || batch != null && !batch.current()) {
                 tempFile.delete();
                 return new PluginUpdateDownload(DownloadStatus.DOWNLOAD_FAILED,
                         localVersion, remoteVersion, downloadPageUrl, null,
@@ -671,7 +709,8 @@ public final class NightbreakPluginUpdater {
             }
 
             try {
-                moveReplacing(tempFile, downloadedFile);
+                if (batch == null) moveReplacing(tempFile, downloadedFile);
+                else NightbreakPluginInstaller.moveWithoutReplacing(tempFile, downloadedFile);
             } catch (IOException e) {
                 tempFile.delete();
                 return new PluginUpdateDownload(DownloadStatus.DOWNLOAD_FAILED,
