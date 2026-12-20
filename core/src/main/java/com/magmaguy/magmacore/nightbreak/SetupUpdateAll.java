@@ -1,6 +1,5 @@
 package com.magmaguy.magmacore.nightbreak;
 
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -70,21 +69,22 @@ final class SetupUpdateAll {
             prepare(Map.of());
             return;
         }
-        CompletableFuture.supplyAsync(account::getAllVersions, task -> Bukkit.getScheduler().runTaskAsynchronously(plugin, task))
-                .whenComplete((versions, failure) -> session.sync(() -> prepare(versions == null ? Map.of() : versions)));
+        // The versions feed has no filenames. The full catalog pairs each file with its owner and version.
+        session.catalog(true, catalog -> prepare(catalog == null ? Map.of() : catalog));
     }
 
-    private void prepare(Map<String, NightbreakAccount.VersionInfo> versions) {
+    private void prepare(Map<String, SetupContent.Entry> catalog) {
         if (!valid()) return;
         for (var update : view.updates.values()) {
             if (!update.permitted()) continue;
             update.installed().forEach((slug, installed) -> {
-                var info = versions.get(slug);
-                if (info == null || info.versionInt <= installed || info.fileName == null || info.fileName.isBlank()) {
+                var info = catalog.get(slug);
+                if (info == null || !update.owner().slug().equals(info.owner())
+                        || info.version() < 0 || info.version() <= installed || info.fileName().isBlank()) {
                     result.failed++;
                     return;
                 }
-                queue.add(new Pack(update.owner(), slug, info.fileName, installed, info.versionInt));
+                queue.add(new Pack(update.owner(), slug, info.fileName(), installed, info.version()));
             });
         }
         for (var update : view.updates.values()) {

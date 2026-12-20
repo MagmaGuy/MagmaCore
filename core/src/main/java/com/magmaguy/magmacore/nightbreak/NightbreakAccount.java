@@ -1122,7 +1122,7 @@ public class NightbreakAccount {
         return info;
     }
 
-    private static int parseIntegerVersion(String version) {
+    static int parseIntegerVersion(String version) {
         if (version == null) return -1;
         String normalized = version.trim();
         if (normalized.startsWith("v") || normalized.startsWith("V")) {
