@@ -2,6 +2,8 @@ package com.magmaguy.magmacore.menus;
 
 import com.magmaguy.magmacore.util.ItemStackGenerator;
 import com.magmaguy.magmacore.util.Logger;
+import com.magmaguy.magmacore.nightbreak.DownloadAllContentPackage;
+import com.magmaguy.magmacore.nightbreak.NightbreakPluginSpec;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -34,6 +36,12 @@ public class SetupMenuBuilder {
     private final List<ContentPackage> appendedPackages = new ArrayList<>();
     private final List<FilterDefinition> filterDefinitions = new ArrayList<>();
     private final List<MenuButton> toolbarButtons = new ArrayList<>();
+    private NightbreakPluginSpec management;
+
+    public SetupMenuBuilder management(NightbreakPluginSpec spec) {
+        this.management = spec;
+        return this;
+    }
 
     public SetupMenuBuilder(JavaPlugin plugin, Player player) {
         this.plugin = plugin;
@@ -128,14 +136,24 @@ public class SetupMenuBuilder {
 
         List<ContentPackage> finalPackages = new ArrayList<>(prependedPackages);
         finalPackages.addAll(released);
-        finalPackages.addAll(appendedPackages);
+        MenuButton bulk = null;
+        for (ContentPackage extra : appendedPackages) {
+            if (management != null && extra instanceof DownloadAllContentPackage<?>) bulk = extra;
+            else finalPackages.add(extra);
+        }
 
         String finalTitle = title;
+        if (management != null && management.hasContentPackages()) {
+            // Fit the narrow title area of the existing five-row resource pack.
+            String name = management.displayName();
+            finalTitle = name.length() <= 10 ? name + " | Content" : name;
+        }
         if (titleIconPrefix != null && !titleIconPrefix.isEmpty()) {
             finalTitle = ChatColor.WHITE + titleIconPrefix + finalTitle;
         }
 
-        return new SetupMenu(plugin, player, infoButton, finalPackages, filters, toolbarButtons, finalTitle);
+        return new SetupMenu(plugin, player, infoButton, finalPackages, filters, toolbarButtons, finalTitle,
+                management, bulk);
     }
 
     private record FilterDefinition(Material material,

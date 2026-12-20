@@ -1,51 +1,87 @@
 package com.magmaguy.magmacore.menus;
 
 import com.magmaguy.magmacore.MagmaCore;
+import com.magmaguy.magmacore.nightbreak.*;
 import com.magmaguy.magmacore.util.ItemStackGenerator;
+import com.magmaguy.magmacore.util.SpigotMessage;
 import lombok.Getter;
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+
+import static com.magmaguy.magmacore.menus.ContentPackage.ContentState;
 
 public class SetupMenu {
-    private static final int nextIcon = 8;
-    private static final int infoIcon = 1;
-    private static final int removeFilterIcon = 7;
-    public static Map<Inventory, SetupMenu> setupMenus = new HashMap<>();
-    private final int previousIcon = 0;
-    private final ArrayList<Integer> validSlots = new ArrayList<>(List.of(
-            9, 10, 11, 12, 13, 14, 15, 16, 17,
-            18, 19, 20, 21, 22, 23, 24, 25, 26,
-            27, 28, 29, 30, 31, 32, 33, 34, 35,
-            36, 37, 38, 39, 40, 41, 42, 43, 44));
-    private final HashMap<Integer, ContentPackage> contentMap = new HashMap<>();
-    private final HashMap<Integer, MenuButton> inventoryMap = new HashMap<>();
+    private static final int PAGE_SIZE = 36;
+    private static final String RETURN_TO = "nightbreak.setup.return";
+    public static final Map<Inventory, SetupMenu> setupMenus = new HashMap<>();
+    private final Map<Integer, Runnable> actions = new HashMap<>();
     private final Player player;
     private final JavaPlugin ownerPlugin;
     private final MenuButton infoButton;
     private final List<? extends ContentPackage> contentPackages;
     private final List<SetupMenuFilter> filterList;
     private final List<MenuButton> toolbarButtons;
-    private final List<Integer> filterSlots = List.of(2, 3, 4, 5, 6);
-    private final Map<Integer, List<? extends ContentPackage>> filterMap = new HashMap();
-    private Inventory inventory;
-    @Getter
-    private int currentPage = 1;
-    private List<? extends ContentPackage> displayedContentPackages = new ArrayList<>();
+    private final NightbreakPluginSpec spec;
+    private final MenuButton bulk;
+    private final Inventory inventory;
+    @Getter private int currentPage = 1;
+    private SetupMenuFilter category;
+    private Status status = Status.ALL;
+    private Screen screen = Screen.PACKS;
+    private ContentPackage confirming;
+    private int confirmSlot;
+
+    private enum Screen { PACKS, CATEGORY, STATUS, SETTINGS, DISABLE }
+    private record Position(int page, String category, Status status, long expires) {}
+
+    private enum Status {
+        ALL("All statuses", Material.CHEST),
+        INSTALLED("Installed", Material.LIME_DYE),
+        AVAILABLE("Available to install", Material.EMERALD),
+        UPDATES("Updates available", Material.CLOCK);
+
+        final String label;
+        final Material icon;
+
+        Status(String label, Material icon) {
+            this.label = label;
+            this.icon = icon;
+        }
+
+        boolean matches(ContentPackage pack) {
+            if (this == ALL) return true;
+            if (pack.isComingSoon()) return false;
+            ContentState state = pack.getContentState();
+            boolean outdated = state == ContentState.OUT_OF_DATE_UPDATABLE || state == ContentState.OUT_OF_DATE_NO_ACCESS;
+            return switch (this) {
+                case ALL -> true;
+                case INSTALLED -> outdated || state == ContentState.INSTALLED || state == ContentState.PARTIALLY_INSTALLED;
+                case UPDATES -> outdated;
+                case AVAILABLE -> state == ContentState.NOT_INSTALLED
+                        || state == ContentState.NOT_DOWNLOADED && accessible(pack);
+            };
+        }
+
+        private static boolean accessible(ContentPackage pack) {
+            if (!(pack instanceof NightbreakManagedContent managed)) return false;
+            var access = managed.getCachedAccessInfo();
+            return access != null && access.hasAccess && !access.isError()
+                    && NightbreakAccount.hasToken() && !NightbreakAccount.hasAuthFailure();
+        }
+    }
 
     public SetupMenu(Player player,
                      MenuButton infoButton,
@@ -86,171 +122,271 @@ public class SetupMenu {
                      List<SetupMenuFilter> filterList,
                      List<MenuButton> toolbarButtons,
                      String title) {
-        this.inventory = Bukkit.createInventory(player, 45, title);
-        this.player = player;
+        this(ownerPlugin, player, infoButton, mainContentList, filterList, toolbarButtons, title, null, null);
+    }
+
+    SetupMenu(JavaPlugin ownerPlugin, Player player, MenuButton infoButton,
+              List<? extends ContentPackage> mainContentList, List<SetupMenuFilter> filterList,
+              List<MenuButton> toolbarButtons, String title, NightbreakPluginSpec spec, MenuButton bulk) {
         this.ownerPlugin = ownerPlugin;
-        this.contentPackages = mainContentList;
-        this.displayedContentPackages = contentPackages;
-        this.filterList = filterList;
-        this.toolbarButtons = toolbarButtons == null ? List.of() : List.copyOf(toolbarButtons);
+        this.player = player;
         this.infoButton = infoButton;
-        this.redrawMenu(1, this.inventory);
-        setupMenus.put(this.inventory, this);
+        this.contentPackages = mainContentList;
+        this.filterList = List.copyOf(filterList);
+        this.toolbarButtons = toolbarButtons == null ? List.of() : List.copyOf(toolbarButtons);
+        this.spec = spec;
+        this.bulk = bulk;
+        this.inventory = Bukkit.createInventory(player, 45, title);
+        if (spec != null) {
+            if (!spec.hasContentPackages()) screen = Screen.SETTINGS;
+            else restorePosition();
+        }
+        draw();
+        player.openInventory(inventory);
+        if (inventory.equals(player.getOpenInventory().getTopInventory())) setupMenus.put(inventory, this);
     }
 
-    private void redrawMenu(int page, Inventory inventory) {
-        currentPage = page;
-        setupMenus.remove(inventory);
-        this.inventory = inventory;
-        inventory.clear();
-        inventoryMap.clear();
-        populateNavigationElement();
-        populateFilterElements();
-        populateContentPackage();
-        // Only open the container when it isn't already on screen. Reopening an
-        // already-open inventory is invisible on Java, but through Geyser it forces
-        // a Bedrock container close/reopen handshake that leaves the client bound
-        // to a stale window — every tap after that is silently dropped. Slot
-        // updates alone reach both platforms fine.
-        if (!inventory.equals(player.getOpenInventory().getTopInventory()))
-            player.openInventory(inventory);
-        setupMenus.put(inventory, this);
+    // Only resume after a pack action. A normal close starts fresh. Store no menu or pack references.
+    private void rememberPosition() {
+        var position = new Position(currentPage, categoryName(), status, System.currentTimeMillis() + 300_000);
+        player.setMetadata(RETURN_TO, new FixedMetadataValue(ownerPlugin, position));
     }
 
-    /**
-     * Re-renders the setup menu the player currently has open, in place: every
-     * button re-derives its state (content packages re-render installed/updatable
-     * icons) without the container being reopened. Callers that used to rebuild
-     * and reopen a fresh menu after an async refresh broke Bedrock clients — see
-     * {@link #redrawMenu}. Returns false when the player is not currently viewing
-     * a setup menu, in which case the caller may build a fresh one.
-     */
+    private void restorePosition() {
+        for (var value : player.getMetadata(RETURN_TO)) {
+            if (value.getOwningPlugin() != ownerPlugin) continue;
+            player.removeMetadata(RETURN_TO, ownerPlugin);
+            if (value.value() instanceof Position position && position.expires > System.currentTimeMillis()) {
+                currentPage = position.page;
+                status = position.status;
+                category = filterList.stream().filter(f -> f.name().equals(position.category)).findFirst().orElse(null);
+            }
+            break;
+        }
+    }
+
+    // Keeping the same container open avoids dropped taps through Geyser.
     public static boolean refreshInPlaceFor(Player player) {
-        SetupMenu setupMenu = setupMenus.get(player.getOpenInventory().getTopInventory());
-        if (setupMenu == null || !setupMenu.player.equals(player)) return false;
-        setupMenu.redrawMenu(setupMenu.currentPage, setupMenu.inventory);
+        SetupMenu menu = setupMenus.get(player.getOpenInventory().getTopInventory());
+        if (menu == null || !menu.player.equals(player)) return false;
+        menu.draw();
         return true;
     }
 
-    private void populateNavigationElement() {
-        inventory.setItem(infoIcon, infoButton.getItemStack());
-        inventoryMap.put(infoIcon, infoButton);
-        // The page arrows need real ItemStacks: the old no-arg MenuButton left the
-        // slot empty, which Java clients could still click but Bedrock clients
-        // cannot — tapping an empty slot with an empty cursor sends nothing, so
-        // multi-page menus were unpageable (and the arrows invisible) on Bedrock.
-        if (currentPage > 1) {
-            MenuButton previousButton = new MenuButton(
-                    ItemStackGenerator.generateItemStack(Material.ARROW, "&fPrevious page", new ArrayList<>())) {
-                @Override
-                public void onClick(Player player) {
-                    redrawMenu(getCurrentPage() - 1, inventory);
-                }
-            };
-            inventoryMap.put(previousIcon, previousButton);
-            inventory.setItem(previousIcon, previousButton.getItemStack());
+    private void show(Screen next) {
+        screen = next;
+        draw();
+    }
+
+    private void draw() {
+        inventory.clear();
+        actions.clear();
+        switch (screen) {
+            case PACKS -> packs();
+            case CATEGORY -> categories();
+            case STATUS -> statuses();
+            case SETTINGS -> settings();
+            case DISABLE -> confirmDisable();
         }
-        if (currentPage < displayedContentPackages.size() / (double) validSlots.size()) {
-            MenuButton nextButton = new MenuButton(
-                    ItemStackGenerator.generateItemStack(Material.ARROW, "&fNext page", new ArrayList<>())) {
-                @Override
-                public void onClick(Player player) {
-                    redrawMenu(getCurrentPage() + 1, inventory);
-                }
-            };
-            inventoryMap.put(nextIcon, nextButton);
-            inventory.setItem(nextIcon, nextButton.getItemStack());
+    }
+
+    private void put(int slot, ItemStack item, Runnable action) {
+        inventory.setItem(slot, item);
+        actions.put(slot, action);
+    }
+
+    private void button(int slot, Material icon, String name, Runnable action, String... lore) {
+        put(slot, ItemStackGenerator.generateItemStack(icon, name, List.of(lore)), action);
+    }
+
+    private void control(int slot, MenuButton button) {
+        put(slot, button instanceof ContentPackage p ? p.getItemstack() : button.getItemStack(), () -> button.onClick(player));
+    }
+
+    private String categoryName() {
+        return category == null ? "All categories" : category.name();
+    }
+
+    private List<? extends ContentPackage> categoryPacks() {
+        return category == null ? contentPackages : category.contentPackageList;
+    }
+
+    private void reset() {
+        category = null;
+        status = Status.ALL;
+        currentPage = 1;
+        show(Screen.PACKS);
+    }
+
+    private void packs() {
+        var visible = categoryPacks().stream().filter(status::matches).toList();
+        int pages = Math.max(1, (visible.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        currentPage = Math.clamp(currentPage, 1, pages);
+        if (currentPage > 1) button(0, Material.ARROW, "&fPrevious page", () -> { currentPage--; draw(); });
+        if (currentPage < pages) button(8, Material.ARROW, "&fNext page", () -> { currentPage++; draw(); });
+        if (spec == null) {
+            control(1, infoButton);
+            if (!filterList.isEmpty()) categoryButton();
+            for (int i = 0; i < Math.min(toolbarButtons.size(), 5); i++) control(3 + i, toolbarButtons.get(i));
+        } else {
+            nightbreak();
+            if (!filterList.isEmpty()) categoryButton();
+            button(3, Material.HOPPER, "&bStatus &7· &f" + status.label, () -> show(Screen.STATUS),
+                    "&7Filter by installation or update status.");
+            button(4, Material.PAPER, "&fPage " + currentPage + "/" + pages + " &7· " + visible.size()
+                            + (visible.size() == 1 ? " pack" : " packs"),
+                    this::reset, "&7" + categoryName(), "&7" + status.label, "&eClick to reset filters.");
+            button(5, Material.MAP, "&bBrowse on Nightbreak", this::browse,
+                    "&7See " + spec.displayName() + " packs online.", "&7Click for a link in chat.");
+            if (bulk != null) control(6, bulk);
+            button(7, Material.COMPARATOR, "&e" + spec.displayName() + " settings", () -> show(Screen.SETTINGS),
+                    "&7Updates, recommendations and help.");
+            if (visible.isEmpty()) button(22, Material.BARRIER, "&7No matching packs", this::reset,
+                    status == Status.AVAILABLE ? "&7Only local or verified downloads appear." : "&7Try another category or status.",
+                    "&eClick to reset filters.");
         }
-        if (filterList.isEmpty() || displayedContentPackages == contentPackages) return;
-        MenuButton filterResetButton = new MenuButton(Material.BARRIER, "&6Reset filters", new ArrayList<>()) {
-            @Override
-            public void onClick(Player player) {
-                removeFilters();
+        int start = (currentPage - 1) * PAGE_SIZE;
+        for (int i = start; i < Math.min(start + PAGE_SIZE, visible.size()); i++) {
+            var pack = visible.get(i);
+            int slot = 9 + i - start;
+            if (spec == null) control(slot, pack);
+            else put(slot, pack.getItemstack(), () -> select(pack, slot));
+        }
+    }
+
+    private void nightbreak() {
+        button(1, Material.COMPASS, "&6Nightbreak", () -> {
+            player.closeInventory();
+            NightbreakSetup.command(player, new String[0]);
+        }, "&7Manage all your plugins and content.");
+    }
+
+    private void browse() {
+        String url = NightbreakPluginCatalog.contentUrl(List.of(spec.pluginSlug()));
+        player.closeInventory();
+        player.spigot().sendMessage(SpigotMessage.hoverLinkMessage("&b&nBrowse " + spec.displayName() + " on Nightbreak",
+                "&7" + url, url));
+    }
+
+    private void categoryButton() {
+        button(2, Material.BOOKSHELF, "&bCategory &7· &f" + categoryName(), () -> show(Screen.CATEGORY));
+    }
+
+    private void back() {
+        button(0, Material.ARROW, "&fBack to packs", () -> show(Screen.PACKS));
+    }
+
+    private void categories() {
+        back();
+        button(4, Material.CHEST, "&fAll categories", () -> choose(null));
+        int slot = 10;
+        for (var filter : filterList) put(slot++, filter.itemStack, () -> choose(filter));
+    }
+
+    private void choose(SetupMenuFilter filter) {
+        category = filter;
+        if (category != null && category.contentPackageList.stream().anyMatch(ContentPackage::isComingSoon))
+            status = Status.ALL;
+        currentPage = 1;
+        show(Screen.PACKS);
+    }
+
+    private void statuses() {
+        back();
+        int slot = 10;
+        for (Status option : Status.values()) {
+            long count = categoryPacks().stream().filter(option::matches).count();
+            button(slot, option.icon, "&f" + option.label + " &7(" + count + ")", () -> {
+                status = option;
+                currentPage = 1;
+                show(Screen.PACKS);
+            }, option == Status.AVAILABLE ? "&7Local packs and verified downloads." : "&7" + categoryName());
+            slot += 2;
+        }
+    }
+
+    private void settings() {
+        if (spec.hasContentPackages()) back();
+        nightbreak();
+        control(4, infoButton);
+        int slot = 13 - (toolbarButtons.size() - 1);
+        for (var control : toolbarButtons) {
+            control(slot, control);
+            slot += 2;
+        }
+    }
+
+    private void select(ContentPackage pack, int slot) {
+        if (!permitted()) return;
+        if (pack.canDisable() && !pack.isComingSoon() && pack.getContentState() == ContentState.INSTALLED) {
+            confirming = pack;
+            // A second tap in the original slot must never confirm the action.
+            confirmSlot = slot == 24 ? 25 : 24;
+            show(Screen.DISABLE);
+            return;
+        }
+        rememberPosition();
+        pack.onClick(player);
+    }
+
+    private boolean permitted() {
+        if (player.hasPermission(spec.setupPermission()) || player.hasPermission(spec.adminPermission())) return true;
+        player.closeInventory();
+        return false;
+    }
+
+    private void confirmDisable() {
+        ContentPackage pack = confirming;
+        button(20, Material.ARROW, "&aCancel", () -> show(Screen.PACKS));
+        ItemStack preview = pack.getItemstack();
+        var meta = preview.getItemMeta();
+        meta.setLore(List.of("§7Disable this pack for the whole server?"));
+        preview.setItemMeta(meta);
+        inventory.setItem(22, preview);
+        button(confirmSlot, Material.RED_CONCRETE, "&cDisable " + ChatColor.stripColor(meta.getDisplayName()), () -> {
+            if (!permitted()) return;
+            if (!pack.canDisable() || pack.isComingSoon() || pack.getContentState() != ContentState.INSTALLED) {
+                show(Screen.PACKS);
+                return;
             }
-        };
-        inventoryMap.put(removeFilterIcon, filterResetButton);
-        inventory.setItem(removeFilterIcon, filterResetButton.getItemStack());
+            rememberPosition();
+            player.closeInventory();
+            pack.doUninstall(player);
+        }, "&7This disables the pack for the server.", "&7Click to confirm.");
     }
 
-    private void populateFilterElements() {
-        filterMap.clear();
-        int counter = 0;
-        for (SetupMenuFilter setupMenuFilter : filterList) {
-            if (counter >= filterSlots.size()) break;
-            int finalCounter = counter;
-            filterMap.put(filterSlots.get(counter), setupMenuFilter.contentPackageList);
-            MenuButton filterButton = new MenuButton(setupMenuFilter.itemStack) {
-                @Override
-                public void onClick(Player player) {
-                    int slot = filterSlots.get(finalCounter);
-                    displayedContentPackages = filterMap.get(slot);
-                    redrawMenu(currentPage, inventory);
-                    new BukkitRunnable() {
-                        @Override
-                        public void run() {
-                            if (inventory.getItem(slot) == null) return;
-                            inventory.getItem(slot).addUnsafeEnchantment(Enchantment.CHANNELING, 1);
-                        }
-                    }.runTaskLater(ownerPlugin, 1);
-                }
-            };
-            inventory.setItem(filterSlots.get(counter), setupMenuFilter.itemStack);
-            inventoryMap.put(filterSlots.get(counter), filterButton);
-            counter++;
+    public record SetupMenuFilter(ItemStack itemStack, List<? extends ContentPackage> contentPackageList) {
+        String name() {
+            return ChatColor.stripColor(itemStack.getItemMeta().getDisplayName());
         }
-        populateToolbarElements(counter);
-    }
-
-    private void populateToolbarElements(int counter) {
-        for (MenuButton toolbarButton : toolbarButtons) {
-            if (counter >= filterSlots.size()) break;
-            int slot = filterSlots.get(counter);
-            ItemStack itemStack = toolbarButton instanceof ContentPackage contentPackage
-                    ? contentPackage.getItemstack()
-                    : toolbarButton.getItemStack();
-            inventory.setItem(slot, itemStack);
-            inventoryMap.put(slot, toolbarButton);
-            counter++;
-        }
-    }
-
-    private void populateContentPackage() {
-        int counter = 0;
-        for (Integer validSlot : validSlots) {
-            int contentPackageIndex = (currentPage - 1) * validSlots.size() + counter;
-            if (contentPackageIndex >= displayedContentPackages.size()) break;
-            inventory.setItem(validSlot, displayedContentPackages.get(contentPackageIndex).getItemstack());
-            contentMap.put(validSlot, displayedContentPackages.get(contentPackageIndex));
-            inventoryMap.put(validSlot, displayedContentPackages.get(contentPackageIndex));
-            counter++;
-        }
-    }
-
-    private void removeFilters() {
-        displayedContentPackages = contentPackages;
-        redrawMenu(currentPage, inventory);
-    }
-
-    public record SetupMenuFilter(ItemStack itemStack,
-                                  List<? extends ContentPackage> contentPackageList) {
     }
 
     public static class SetupMenuListeners implements Listener {
-        @EventHandler(ignoreCancelled = true)
+        @EventHandler
         public void onInventoryInteraction(InventoryClickEvent event) {
-            SetupMenu setupMenu = setupMenus.get(event.getInventory());
-            if (setupMenu == null) return;
+            Inventory top = event.getView().getTopInventory();
+            SetupMenu menu = setupMenus.get(top);
+            if (menu == null) return;
             event.setCancelled(true);
-            if (event.getClickedInventory() != event.getView().getTopInventory()) return;
-            Player player = (Player) event.getWhoClicked();
-            if (setupMenu.inventoryMap.get(event.getSlot()) == null) return;
-            setupMenu.inventoryMap.get(event.getSlot()).onClick(player);
+            if (event.getWhoClicked() != menu.player || !(event.isLeftClick() || event.isRightClick()) || event.isShiftClick()) return;
+            int slot = event.getRawSlot();
+            Runnable action = menu.actions.get(slot);
+            if (action == null) return;
+            // Inventory actions may close a view or reload the plugin. Never execute a stale slot after a redraw.
+            Bukkit.getScheduler().runTask(menu.ownerPlugin, () -> {
+                if (setupMenus.get(top) == menu && menu.player.getOpenInventory().getTopInventory().equals(top)
+                        && menu.actions.get(slot) == action) action.run();
+            });
+        }
+
+        @EventHandler
+        public void onDrag(InventoryDragEvent event) {
+            if (setupMenus.containsKey(event.getView().getTopInventory())) event.setCancelled(true);
         }
 
         @EventHandler
         public void onClose(InventoryCloseEvent event) {
             setupMenus.remove(event.getInventory());
         }
-
     }
 }

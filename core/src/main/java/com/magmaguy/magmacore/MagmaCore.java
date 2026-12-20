@@ -366,7 +366,7 @@ public final class MagmaCore {
                 requestingPlugin,
                 new NightbreakCommand(requestingPlugin),
                 "nightbreak",
-                List.of()
+                commandMap.getCommand("nb") == null ? List.of("nb") : List.of()
         );
         commandMap.register(requestingPlugin.getName(), wrapper);
 

@@ -139,6 +139,11 @@ public final class NightbreakPluginCatalog {
         return List.copyOf(ENTRIES.values());
     }
 
+    public static String contentUrl(List<String> plugins) {
+        String filter = String.join(",", plugins.stream().filter(ENTRIES::containsKey).distinct().toList());
+        return "https://nightbreak.io/content/" + (filter.isEmpty() ? "" : "?plugin=" + filter);
+    }
+
     public static Optional<Entry> find(String slug) {
         if (slug == null) return Optional.empty();
         return Optional.ofNullable(ENTRIES.get(normalize(slug)));

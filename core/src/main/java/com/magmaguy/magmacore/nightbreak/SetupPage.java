@@ -50,8 +50,10 @@ final class SetupPage implements InventoryHolder {
         positions.put(id, slot);
     }
 
-    void link(String label, String url, String detail) {
-        actions.add(new Button("url" + actions.size(), label, detail, Material.MAP, url));
+    String link(String label, String url, String detail) {
+        String id = "url" + actions.size();
+        actions.add(new Button(id, label, detail, Material.MAP, url));
+        return id;
     }
 
     static boolean inventoryClient(Player player) {

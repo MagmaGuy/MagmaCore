@@ -23,12 +23,12 @@ public final class NightbreakCatalogMenu {
 
     public static void openGlobalCatalog(JavaPlugin ownerPlugin, Player player) {
         List<ContentPackage> packages = NightbreakPluginCatalog.entries().stream()
-                .filter(entry -> entry.sourceType() == NightbreakPluginCatalog.SourceType.NIGHTBREAK)
+                .filter(entry -> NightbreakPluginInstaller.released(entry.slug()))
                 .map(entry -> (ContentPackage) new CatalogEntryPackage(ownerPlugin, entry, null, List.of()))
                 .toList();
 
         new SetupMenuBuilder(ownerPlugin, player)
-                .title("Plugin catalog")
+                .title("MagmaGuy's plugins")
                 .infoButton(infoButton("&6&lPlugin catalog",
                         List.of("&7Browse the available plugins.",
                                 "&7Installed plugins can open their setup menu.",
@@ -68,7 +68,7 @@ public final class NightbreakCatalogMenu {
         Logger.sendSimpleMessage(sender, NightbreakSetupMenuHelper.getSeparator());
         Logger.sendSimpleMessage(sender, "<g:#8B0000:#CC4400:#DAA520>Available plugins</g>");
         for (NightbreakPluginCatalog.Entry entry : NightbreakPluginCatalog.entries()) {
-            if (entry.sourceType() != NightbreakPluginCatalog.SourceType.NIGHTBREAK) continue;
+            if (!NightbreakPluginInstaller.released(entry.slug())) continue;
             sendCatalogLine(sender, entry, null);
         }
         Logger.sendSimpleMessage(sender, NightbreakSetupMenuHelper.getSeparator());

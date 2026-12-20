@@ -32,6 +32,11 @@ public abstract class ContentPackage extends MenuButton {
 
     protected abstract void doUninstall(Player player);
 
+    /** Some installed assets have a manual removal procedure instead of a toggle. */
+    protected boolean canDisable() {
+        return true;
+    }
+
     protected abstract void doDownload(Player player);
 
     protected abstract void doShowAccessInfo(Player player);

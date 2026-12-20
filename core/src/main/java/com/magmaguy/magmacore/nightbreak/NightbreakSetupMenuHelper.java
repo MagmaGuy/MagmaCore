@@ -54,9 +54,14 @@ public final class NightbreakSetupMenuHelper {
     }
 
     public static ItemStack createInstalledItem(String displayName, List<String> description) {
+        return createInstalledItem(displayName, description, true);
+    }
+
+    static ItemStack createInstalledItem(String displayName, List<String> description, boolean canDisable) {
         return createItem(displayName, description, Material.GREEN_STAINED_GLASS_PANE,
                 NightbreakSetupIcons.MODEL_CHECKMARK,
-                List.of("&aContent is installed and up to date.", "&7Click to uninstall it."));
+                List.of("&aContent is installed and up to date.",
+                        canDisable ? "&7Click to disable (confirmation required)." : "&7Click for removal instructions."));
     }
 
     public static ItemStack createPartiallyInstalledItem(String displayName, List<String> description) {

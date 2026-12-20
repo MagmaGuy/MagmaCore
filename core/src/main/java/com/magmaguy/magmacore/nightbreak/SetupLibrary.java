@@ -108,6 +108,8 @@ final class SetupLibrary {
             body += "\n§eRestart to load new plugins, then reopen /nightbreak content for their packs.";
         var page = new SetupPage("Content setup", "Your Nightbreak content", body, 1);
         if (!available.isEmpty() && !incomplete) installButton(page, available, 13);
+        String browse = page.link("§bBrowse on Nightbreak", session.snapshot().contentUrl(), "View pictures and previews for your plugins");
+        page.position(browse, 22);
         int i = 0;
         for (var group : groups.entrySet()) {
             String id = "group" + i;

@@ -3,6 +3,7 @@ package com.magmaguy.magmacore.nightbreak;
 import com.magmaguy.magmacore.dialog.DialogManager;
 import com.magmaguy.magmacore.util.SpigotMessage;
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
@@ -19,7 +20,6 @@ import static com.magmaguy.magmacore.nightbreak.NightbreakSetup.Peer;
 /** Only the elected presenter owns sessions. Every button is bound to the player and the displayed page. */
 final class SetupWizard implements Listener {
     private static final long TTL = Duration.ofMinutes(10).toMillis();
-    private static final String CONTENT_URL = "https://nightbreak.io/content/";
     private final JavaPlugin plugin;
     private final SetupState state;
     private final Map<UUID, Session> sessions = new HashMap<>();
@@ -412,25 +412,88 @@ final class SetupWizard implements Listener {
         void overview() {
             actions.clear();
             var view = plan(player);
-            SetupPage next = new SetupPage("Server", "Nightbreak plugins", "", 2);
+            if (!suggestionsAllowed(view)) {
+                home(view, Set.of());
+                return;
+            }
+            var folders = new FirstInstall.Folders(plugin);
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+                var missing = folders.missing(view.suggestions.keySet());
+                sync(() -> home(plan(player), missing));
+            });
+        }
+
+        boolean suggestionsAllowed(SetupPlan view) {
+            return view.pending.isEmpty() && view.notices.isEmpty() && view.updates.isEmpty()
+                    && !view.pendingPlugins && !view.suggestions.isEmpty() && player.hasPermission("nightbreak.plugins");
+        }
+
+        void home(SetupPlan view, Set<String> missing) {
+            var next = new SetupPage("Server", "Nightbreak plugins", "", 1);
             if (!view.pending.isEmpty())
                 button(next, "setup", "§aFinish server setup", Material.WRITABLE_BOOK, "Resume setup", this::begin);
-            if (!view.content.isEmpty())
-                button(next, "content", "§bContent", Material.CHEST, "Browse and install content for your plugins", this::content);
-            if (player.hasPermission("nightbreak.plugins"))
-                button(next, "plugins", "Plugins", Material.COMPASS, "Browse the plugin catalog", () -> run("nightbreak plugins"));
             view.notices.forEach((label, peer) -> button(next, "notice" + next.actions.size(), "§e" + label,
                     Material.REDSTONE_TORCH, "Review configuration", () -> {
                         end("");
                         peer.call(player, "notice", label);
                     }));
-            view.manage.forEach((slug, root) -> button(next, slug, (view.updates.containsKey(slug) ? "§e" : "§f") + name(slug)
-                            + (view.updates.containsKey(slug) ? " · Update" : ""), Material.BOOK,
-                    view.updates.getOrDefault(slug, "Manage " + name(slug)), () -> run(root + " setup")));
-            view.notes.forEach((slug, notes) -> button(next, "notes" + slug, "§b" + name(slug) + " notes",
-                    Material.PAPER, "Read changes", () -> run(notes.split(" ")[0])));
+            if (!view.manage.isEmpty())
+                button(next, "manage", "Manage installed plugins (" + view.manage.size() + ")", Material.COMPARATOR,
+                        "Open a plugin's management menu", () -> manage(false));
+            if (!view.content.isEmpty())
+                button(next, "content", "Content packs", Material.CHEST, "Browse and install packs for your plugins", this::content);
+            if (!view.updates.isEmpty() || !view.notes.isEmpty())
+                button(next, "updates", "§eUpdates & release notes", Material.PAPER, "Review updates and changes", () -> manage(true));
+            if (player.hasPermission("nightbreak.plugins"))
+                button(next, "plugins", "§bSee all of MagmaGuy's plugins", Material.COMPASS,
+                        "Find more plugins and install them for free", () -> run("nightbreak plugins"));
+            if (suggestionsAllowed(view))
+                view.suggestions.keySet().stream().filter(missing::contains).findFirst().ifPresent(slug ->
+                        button(next, "suggest", "§a" + view.benefit(slug), Material.EMERALD,
+                                "Free plugin · " + name(slug), () -> suggestion(slug)));
             if (next.actions.isEmpty()) end("§aNightbreak setup is complete.");
             else show(next);
+        }
+
+        void manage(boolean changes) {
+            actions.clear();
+            var view = plan(player);
+            var next = new SetupPage(changes ? "Updates" : "Plugins",
+                    changes ? "Updates & release notes" : "Manage installed plugins", "", 2);
+            view.manage.forEach((slug, root) -> {
+                if (!changes || view.updates.containsKey(slug))
+                    button(next, slug, (view.updates.containsKey(slug) ? "§e" : "§f") + name(slug)
+                                    + (view.updates.containsKey(slug) ? " · Update" : ""), Material.BOOK,
+                            view.updates.getOrDefault(slug, "Manage " + name(slug)), () -> run(root + " setup"));
+            });
+            if (changes) view.notes.forEach((slug, notes) -> button(next, "notes" + slug, "§b" + name(slug) + " notes",
+                    Material.PAPER, "Read changes", () -> run(notes.split(" ")[0])));
+            button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
+            show(next);
+        }
+
+        void suggestion(String slug) {
+            actions.clear();
+            var view = plan(player);
+            if (!view.suggestions.containsKey(slug)) {
+                overview();
+                return;
+            }
+            var entry = NightbreakPluginCatalog.find(slug).orElseThrow();
+            var next = new SetupPage("Free plugin", entry.displayName(), view.benefit(slug) + "\n\n"
+                    + ChatColor.translateAlternateColorCodes('&', String.join("\n", entry.summaryLore()))
+                    + "\n\n§eRestart required.", 1);
+            button(next, "download", "§aDownload for free", Material.EMERALD, "Download " + name(slug), () -> {
+                end("");
+                if (plan(player).suggestions.containsKey(slug))
+                    NightbreakPluginInstaller.downloadPluginAsync(plugin, entry, player, null);
+            });
+            button(next, "hide", "Hide this suggestion", Material.GRAY_DYE, "Hide it for this server", () -> {
+                if (player.hasPermission("nightbreak.install")) state.update(s -> s.set("declined." + slug, true));
+                overview();
+            });
+            button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
+            show(next);
         }
 
         void run(String command) {
@@ -464,7 +527,7 @@ final class SetupWizard implements Listener {
                                 NightbreakSetup.link(player, plugin, inventory);
                             });
                 }
-                next.link(count == 0 ? "§bBrowse content" : "§cI'll do it manually", CONTENT_URL, "Browse packs on Nightbreak.io");
+                next.link(count == 0 ? "§bBrowse content" : "§cI'll do it manually", snapshot().contentUrl(), "Browse packs on Nightbreak.io");
                 button(next, "exit", "Finish for now", Material.OAK_DOOR, "Return with /nightbreak content", () -> end(""));
                 if (worldEdit) next.link("§bGet WorldEdit", NightbreakPluginCatalog.find("worldedit").orElseThrow().downloadPageUrl(),
                         "BetterStructures needs WorldEdit before you restart.");

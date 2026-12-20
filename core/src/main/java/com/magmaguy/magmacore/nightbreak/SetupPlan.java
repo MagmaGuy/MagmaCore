@@ -110,6 +110,10 @@ final class SetupPlan {
         return result;
     }
 
+    String contentUrl() {
+        return NightbreakPluginCatalog.contentUrl(content.stream().map(Peer::slug).toList());
+    }
+
     String digest() {
         String actions = notes.toString() + updates + notices.keySet();
         return UUID.nameUUIDFromBytes(actions.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();

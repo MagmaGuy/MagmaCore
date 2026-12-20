@@ -25,8 +25,9 @@ public final class NightbreakSetupControls {
                                                            JavaPlugin plugin,
                                                            NightbreakPluginSpec spec) {
         return builder
-                .prependPackage(new PluginUpdatePackage(plugin, spec))
-                .prependPackage(new RecommendedPluginsPackage(plugin, spec))
+                .management(spec)
+                .addToolbarButton(new PluginUpdatePackage(plugin, spec))
+                .addToolbarButton(new RecommendedPluginsPackage(plugin, spec))
                 .addToolbarButton(new AutoUpdateTogglePackage(plugin, spec));
     }
 

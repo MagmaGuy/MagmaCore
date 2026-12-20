@@ -63,7 +63,7 @@ public abstract class AbstractNightbreakContentPackage extends ContentPackage im
 
     @Override
     protected ItemStack getInstalledItemStack() {
-        return NightbreakSetupMenuHelper.createInstalledItem(getDisplayName(), getPackageDescription());
+        return NightbreakSetupMenuHelper.createInstalledItem(getDisplayName(), getPackageDescription(), canDisable());
     }
 
     @Override
