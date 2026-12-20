@@ -60,7 +60,7 @@ final class SetupWizard implements Listener {
             }
         }
         if (player.hasMetadata(NightbreakSetup.INVITED)) return false;
-        if (!plan.pending.isEmpty() && settings.getLong("later") <= System.currentTimeMillis()) {
+        if (!plan.pending.isEmpty() && !SetupState.snoozed(settings, player.getUniqueId(), System.currentTimeMillis())) {
             prompt(player, "Finish server setup", "Set up", "/nightbreak setup",
                     "Later", "Remind me in seven days", "/nightbreak later");
             return true;
@@ -147,8 +147,8 @@ final class SetupWizard implements Listener {
                 player.sendMessage("§7First-time setup is already complete.");
                 return;
             }
-            state.update(s -> s.set("later", System.currentTimeMillis() + Duration.ofDays(7).toMillis()));
-            player.sendMessage("§7First-time setup reminders paused for a week. Resume with §f/nightbreak setup§7.");
+            state.snooze(player.getUniqueId(), System.currentTimeMillis() + Duration.ofDays(7).toMillis());
+            player.sendMessage("§7Your first-time setup reminders are paused for a week. Resume with §f/nightbreak setup§7.");
             return;
         }
         if (verb.equals("changelogs") && args.size() > 1 && !args.get(1).equalsIgnoreCase("inventory")) {
@@ -419,7 +419,7 @@ final class SetupWizard implements Listener {
                         next.choices.add(new SetupPage.Choice(target, name(target), initial.benefit(target), selected.contains(target)));
                     button(next, "install", one ? "§aInstall for free" : "§aInstall selected", Material.EMERALD,
                             (one ? name(slug) + " · " + initial.benefit(slug) + "\n" : "") + "Save setup and download. Restart when ready.", this::commit);
-                    button(next, "skip", one ? "Skip" : "Skip plugins", Material.GRAY_DYE, "Save setup without installing plugins", () -> {
+                    button(next, "skip", "Save & skip", Material.GRAY_DYE, "Save setup without installing plugins", () -> {
                         selected.clear();
                         commit();
                     });
@@ -500,7 +500,7 @@ final class SetupWizard implements Listener {
                 state.update(settings -> {
                     if (!language.isEmpty()) settings.set("language", language);
                     for (String slug : targets) if (!selected.contains(slug)) settings.set("declined." + slug, true);
-                    settings.set("later", null);
+                    SetupState.clearSnoozes(settings);
                 });
                 install(new ArrayDeque<>(selected));
             }));
@@ -567,8 +567,10 @@ final class SetupWizard implements Listener {
                         "Check configuration and see how to fix it", admin::attention);
             if (!view.manage.isEmpty()) {
                 int packs = view.missingCounts(player).values().stream().mapToInt(Integer::intValue).sum();
-                button(next, "setupPlugins", "Setup" + (packs > 0 ? " §b(" + missingLabel(packs) + ")" : ""),
-                        Material.COMPARATOR, "Open plugin settings and content packs", this::setup);
+                String label = "Plugin setup";
+                if (packs > 0) label += " §7· §b" + packs + (packs == 1 ? " optional pack" : " optional packs");
+                button(next, "setupPlugins", label, Material.COMPARATOR, "Open plugin settings and content packs"
+                        + (packs > 0 ? "\nCounts include locked packs." : ""), this::setup);
             }
             if (!view.updates.isEmpty())
                 button(next, "updates", "§eUpdates §7· §f" + view.updateLabel(), Material.CLOCK, "Review plugin and pack updates", this::updates);
@@ -607,7 +609,7 @@ final class SetupWizard implements Listener {
         void setupRows(SetupPlan view, Map<String, Integer> counts, SetupDownloads downloads) {
             boolean missing = counts.values().stream().anyMatch(count -> count > 0);
             boolean linked = SetupContent.linked();
-            String body = missing ? "Numbers show missing packs, including locked ones." : "";
+            String body = missing ? "Counts include all uninstalled packs, even locked ones." : "";
             if (view.pendingPlugins) body += "\n§eRestart to load newly downloaded plugins.";
             var next = new SetupPage("Setup", "Plugin setup", body.strip(), 1);
             view.manage.forEach((slug, root) -> {
@@ -616,7 +618,7 @@ final class SetupWizard implements Listener {
                 long fresh = view.installableReleases.stream().filter(id -> view.releases.get(id).owner().equals(slug)).count();
                 if (fresh > 0) label += " §a· " + fresh + " new";
                 button(next, slug, label, icon(slug), "Open /" + root + " setup"
-                        + (count == null ? "" : "\n" + missingLabel(count) + ", including locked packs."),
+                        + (count == null ? "" : "\n" + count + (count == 1 ? " pack" : " packs") + " not installed."),
                         () -> run(root + " setup"));
             });
             if (missing && linked) {
@@ -885,10 +887,6 @@ final class SetupWizard implements Listener {
         SetupPlan snapshot() {
             return plan(player);
         }
-    }
-
-    private static String missingLabel(int count) {
-        return count + (count == 1 ? " pack missing" : " packs missing");
     }
 
     static Material icon(String slug) {

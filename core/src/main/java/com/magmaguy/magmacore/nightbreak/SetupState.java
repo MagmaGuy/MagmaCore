@@ -5,6 +5,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
 import java.nio.file.*;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /** Read the shared file at the start of each transaction so a new presenter sees the last choices. */
@@ -13,6 +14,20 @@ final class SetupState {
 
     SetupState(JavaPlugin owner) {
         file = owner.getDataFolder().toPath().getParent().resolve("MagmaCore/setup.yml");
+    }
+
+    static boolean snoozed(YamlConfiguration state, UUID admin, long now) {
+        // Old server-wide snoozes have no owner. Honor their original expiry without extending it.
+        return state.getLong("later") > now || state.getLong("setupLater." + admin) > now;
+    }
+
+    void snooze(UUID admin, long until) {
+        update(state -> state.set("setupLater." + admin, until));
+    }
+
+    static void clearSnoozes(YamlConfiguration state) {
+        state.set("later", null);
+        state.set("setupLater", null);
     }
 
     YamlConfiguration read() {

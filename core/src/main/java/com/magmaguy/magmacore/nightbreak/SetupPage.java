@@ -118,7 +118,8 @@ final class SetupPage implements InventoryHolder {
         String pageName = heading.startsWith("Choose a language") ? "Language"
                 : heading.startsWith("Choose a play style") ? "Play style"
                 : heading.startsWith("Highly recommended") ? "Free plugins"
-                : heading.startsWith("Easily install") ? "Content" : title.split("  §b")[0];
+                : heading.equals("Save server setup") ? "Save setup"
+                : heading.startsWith("Easily install") ? "Link account" : title.split("  §b")[0];
         String counter = title.contains("  §b") ? title.substring(title.indexOf("  §b")).replace("§b", "§3") : "";
         inventory = Bukkit.createInventory(this, 54, "§6Nightbreak §8· " + pageName + counter);
         draw();
