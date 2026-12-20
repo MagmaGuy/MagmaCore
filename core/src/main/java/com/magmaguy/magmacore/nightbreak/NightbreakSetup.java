@@ -110,6 +110,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
     static void ready(JavaPlugin plugin, NightbreakPluginSpec spec) {
         if (local == null || local.plugin != plugin) return;
         local.spec = spec;
+        local.wizard.releases.start();
         NightbreakSetup participant = local;
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (participant == local && participant.ready()) participant.reconcileInstall();
@@ -174,15 +175,15 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
     }
 
     static void link(Player player, JavaPlugin presenter, boolean inventory) {
-        link(player, presenter, inventory, false);
+        link(player, presenter, inventory, "content");
     }
 
-    static void link(Player player, JavaPlugin presenter, boolean inventory, boolean updates) {
+    static void link(Player player, JavaPlugin presenter, boolean inventory, String page) {
         if (!player.hasPermission("nightbreak.login")) return;
         // The command owner also handles confirmation, even when it is a different shaded copy.
         for (var previous : player.getMetadata(LINK))
             if (previous.getOwningPlugin() != null) player.removeMetadata(LINK, previous.getOwningPlugin());
-        String target = (updates ? "updates" : "content") + (inventory ? " inventory" : "");
+        String target = page + (inventory ? " inventory" : "");
         var marker = new FixedMetadataValue(presenter, target);
         player.setMetadata(LINK, marker);
         Bukkit.getScheduler().runTaskLater(presenter, () -> {
@@ -198,7 +199,11 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
             player.removeMetadata(LINK, owner);
             if (!player.hasPermission("nightbreak.login")) return false;
             player.sendMessage("§aNightbreak account linked. §7Disconnect with /nightbreaklogout.");
-            String page = marker.asString().startsWith("updates") ? "updates" : "content";
+            String page = switch (marker.asString().split(" ")[0]) {
+                case "updates" -> "updates";
+                case "new" -> "new";
+                default -> "content";
+            };
             boolean inventory = marker.asBoolean() || marker.asString().endsWith(" inventory");
             command(player, inventory ? new String[]{page, "inventory"} : new String[]{page});
             return true;
@@ -208,6 +213,14 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
 
     public static void open(Player player) {
         command(player, new String[]{"setup"});
+    }
+
+    public static Set<String> newPacks(JavaPlugin plugin, Player player) {
+        if (local == null || local.plugin != plugin || local.spec == null
+                || !player.hasPermission(local.spec.adminPermission())) return Set.of();
+        var ids = SetupReleases.unseen(new SetupState(plugin).read(), local.slug, player);
+        if (!ids.isEmpty()) ids.retainAll(SetupContent.missing(plugin, local.packages.get()).keySet());
+        return ids;
     }
 
     public static void command(Player player, String[] args) {
@@ -269,6 +282,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         if (local != this || !ready()) return null;
         return switch (request.getFirst()) {
             case "protocol" -> PROTOCOL;
+            case "publishes" -> spec.hasContentPackages();
             case "command" -> {
                 wizard.command(player, request.subList(1, request.size()));
                 yield null;
@@ -300,6 +314,11 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
             }
             case "missing" -> player.hasPermission(spec.adminPermission())
                     ? SetupContent.missing(plugin, packages.get()).keySet() : Set.of();
+            // The server-wide release scan needs to exclude local files even before an admin joins.
+            case "localPacks" -> packages.get().stream().filter(Objects::nonNull)
+                    .filter(pack -> pack.isInstalled() || pack.isDownloaded() || pack.isOutOfDate())
+                    .map(NightbreakManagedContent::getNightbreakSlug).filter(Objects::nonNull)
+                    .collect(java.util.stream.Collectors.toSet());
             case "staged" -> {
                 if (!player.hasPermission(spec.adminPermission())) yield Set.of();
                 var files = new java.io.File(plugin.getDataFolder(), "imports").list();
@@ -348,7 +367,6 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
     private void schedule(Player player, int elapsed) {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (local != this || !player.isOnline() || !presenting(wizard)) return;
-            if (player.hasMetadata(INVITED) && player.hasMetadata(UPDATES_SHOWN)) return;
             if (elapsed < 200 && Arrays.stream(Bukkit.getPluginManager().getPlugins())
                     .anyMatch(p -> NightbreakPluginInstaller.released(p.getName().toLowerCase(Locale.ROOT))
                             && PluginInitializationManager.getState(p.getName()) == PluginInitializationState.INITIALIZING)) {

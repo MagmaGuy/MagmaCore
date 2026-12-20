@@ -21,7 +21,7 @@ final class SetupContent {
         return NightbreakAccount.hasToken() && NightbreakAccount.getLastAuthFailureStatus() != 401;
     }
 
-    record Entry(String owner, String fileName, int version) {}
+    record Entry(String owner, String fileName, int version, String title, boolean free, String published) {}
 
     // The website groups packs by browser session. Its public list supplies metadata only.
     // The server token's /access response is authoritative for each linked install.
@@ -47,7 +47,9 @@ final class SetupContent {
             if (owner.isBlank() || !slug.matches("[a-zA-Z0-9_-]+")) continue;
             String file = field(pack, "fileName");
             if (!file.isBlank() && !validName(file, owner)) continue;
-            var entry = new Entry(owner, file, NightbreakAccount.parseIntegerVersion(field(pack, "currentVersion")));
+            String title = field(pack, "title").replaceAll("[§\\p{Cntrl}]", "").strip();
+            var entry = new Entry(owner, file, NightbreakAccount.parseIntegerVersion(field(pack, "currentVersion")),
+                    title.isEmpty() ? slug : title, "free".equals(field(pack, "accessSource")), field(pack, "publishedAt"));
             if (result.putIfAbsent(slug, entry) != null) conflicts.add(slug);
         }
         conflicts.forEach(result::remove);

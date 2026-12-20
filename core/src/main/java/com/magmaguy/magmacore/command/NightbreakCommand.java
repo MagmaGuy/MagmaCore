@@ -15,8 +15,8 @@ public class NightbreakCommand extends AdvancedCommand {
     public NightbreakCommand(JavaPlugin plugin) {
         super(new ArrayList<>());
         this.plugin = plugin;
-        setUsage("/nightbreak [setup [inventory]|updates|changelogs [on|off]|plugins]");
-        setDescription("Manage plugins, review updates and read changelogs.");
+        setUsage("/nightbreak [setup [inventory]|updates|new [on|off]|changelogs [on|off]|plugins]");
+        setDescription("Manage plugins, discover new packs, review updates and read changelogs.");
         setSenderType(SenderType.ANY);
     }
 
@@ -43,9 +43,9 @@ public class NightbreakCommand extends AdvancedCommand {
 
     @Override
     public List<String> onTabComplete(String[] args) {
-        if (args.length == 1) return List.of("setup", "updates", "changelogs", "plugins").stream()
+        if (args.length == 1) return List.of("setup", "updates", "new", "changelogs", "plugins").stream()
                 .filter(name -> name.startsWith(args[0].toLowerCase(java.util.Locale.ROOT))).toList();
-        if (args.length == 2 && args[0].equalsIgnoreCase("changelogs"))
+        if (args.length == 2 && (args[0].equalsIgnoreCase("changelogs") || args[0].equalsIgnoreCase("new")))
             return List.of("on", "off", "inventory").stream()
                     .filter(name -> name.startsWith(args[1].toLowerCase(java.util.Locale.ROOT))).toList();
         if (args.length == 2 && (args[0].equalsIgnoreCase("setup") || args[0].equalsIgnoreCase("updates")))

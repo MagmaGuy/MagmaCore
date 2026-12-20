@@ -23,6 +23,7 @@ final class SetupWizard implements Listener {
     private static final long TTL = Duration.ofMinutes(10).toMillis();
     private final JavaPlugin plugin;
     private final SetupState state;
+    final SetupReleases releases;
     private final Map<UUID, Session> sessions = new HashMap<>();
     private Session writing;
     private long busyUntil;
@@ -31,21 +32,33 @@ final class SetupWizard implements Listener {
     SetupWizard(JavaPlugin plugin) {
         this.plugin = plugin;
         state = new SetupState(plugin);
+        releases = new SetupReleases(plugin, this, state);
     }
 
     private SetupPlan plan(Player player) {
-        return new SetupPlan(player, state.read());
+        return new SetupPlan(player, state.read(), releases.catalog());
     }
 
     boolean invite(Player player) {
         var settings = state.read();
-        var plan = new SetupPlan(player, settings);
+        var plan = new SetupPlan(player, settings, releases.catalog());
         // A monitor can finish minutes after the setup invite. Only deduplicate updates within this login.
         if (!plan.updates.isEmpty() && !player.hasMetadata(NightbreakSetup.UPDATES_SHOWN)) {
-            prompt(player, "Updates available", "Review", "/nightbreak updates");
+            prompt(player, "Updates available §7· §f" + plan.updateLabel(), "Review", "/nightbreak updates");
             player.setMetadata(NightbreakSetup.UPDATES_SHOWN, new FixedMetadataValue(plugin, true));
         }
-        if (player.hasMetadata(NightbreakSetup.INVITED) || sessions.containsKey(player.getUniqueId())) return false;
+        if (sessions.containsKey(player.getUniqueId())) return false;
+        if (plan.pending.isEmpty() && !plan.newContentMuted && !plan.releases.isEmpty()) {
+            String key = SetupReleases.announced(player);
+            var fresh = new LinkedHashSet<>(plan.releases.keySet());
+            fresh.removeAll(settings.getStringList(key));
+            if (!fresh.isEmpty()) {
+                prompt(player, fresh.size() + (fresh.size() == 1 ? " new content pack" : " new content packs"),
+                        "Explore", "/nightbreak new");
+                state.update(s -> SetupReleases.remember(s, key, fresh));
+            }
+        }
+        if (player.hasMetadata(NightbreakSetup.INVITED)) return false;
         if (!plan.pending.isEmpty() && settings.getLong("later") <= System.currentTimeMillis()) {
             prompt(player, "Finish server setup", "Set up", "/nightbreak setup",
                     "Later", "Remind me in seven days", "/nightbreak later");
@@ -117,8 +130,14 @@ final class SetupWizard implements Listener {
             else player.sendMessage("§7/nightbreak changelogs [on|off|inventory]");
             return;
         }
-        if (!List.of("", "setup", "content", "updates", "changelogs").contains(verb)) {
-            player.sendMessage("§7/nightbreak [setup|updates|changelogs|plugins]");
+        if (verb.equals("new") && args.size() > 1 && !args.get(1).equalsIgnoreCase("inventory")) {
+            if (args.size() == 2 && (args.get(1).equalsIgnoreCase("off") || args.get(1).equalsIgnoreCase("on")))
+                setContentAlerts(player, args.get(1).equalsIgnoreCase("on"));
+            else player.sendMessage("§7/nightbreak new [on|off|inventory]");
+            return;
+        }
+        if (!List.of("", "setup", "content", "updates", "new", "changelogs").contains(verb)) {
+            player.sendMessage("§7/nightbreak [setup|updates|new|changelogs|plugins]");
             return;
         }
         if (writing != null && System.currentTimeMillis() < busyUntil) {
@@ -132,8 +151,15 @@ final class SetupWizard implements Listener {
         if (verb.isEmpty()) session.overview();
         else if (verb.equals("content")) session.setup();
         else if (verb.equals("updates")) session.updates();
+        else if (verb.equals("new")) session.newContent(0);
         else if (verb.equals("changelogs")) session.changelogs();
         else session.begin();
+    }
+
+    private void setContentAlerts(Player player, boolean enabled) {
+        state.update(s -> s.set(SetupReleases.preference(player), enabled ? null : true));
+        player.sendMessage(enabled ? "§aNew content alerts are back on for you."
+                : "§7New content alerts are off for you. Turn them back on with §f/nb new on§7.");
     }
 
     private void setChangelogReminders(Player player, boolean enabled) {
@@ -152,6 +178,7 @@ final class SetupWizard implements Listener {
 
     void close() {
         closed = true;
+        releases.stop();
         HandlerList.unregisterAll(this);
         for (var session : List.copyOf(sessions.values())) session.dismiss();
         sessions.clear();
@@ -469,6 +496,7 @@ final class SetupWizard implements Listener {
 
         boolean suggestionsAllowed(SetupPlan view) {
             return view.pending.isEmpty() && view.notices.isEmpty() && view.updates.isEmpty()
+                    && (view.newContentMuted || view.releases.isEmpty())
                     && !view.pendingPlugins && !view.suggestions.isEmpty() && player.hasPermission("nightbreak.plugins");
         }
 
@@ -487,7 +515,10 @@ final class SetupWizard implements Listener {
                         Material.COMPARATOR, "Open plugin settings and content packs", this::setup);
             }
             if (!view.updates.isEmpty())
-                button(next, "updates", "§eUpdates", Material.CLOCK, "Review plugin and pack updates", this::updates);
+                button(next, "updates", "§eUpdates §7· §f" + view.updateLabel(), Material.CLOCK, "Review plugin and pack updates", this::updates);
+            if (!view.newContentMuted && !view.releases.isEmpty())
+                button(next, "new", "§aNew content (" + view.releases.size() + ")", Material.NETHER_STAR,
+                        "Explore newly released packs", () -> newContent(0));
             if (!view.changelogsMuted && !view.changelogs.isEmpty())
                 button(next, "changelogs", "§bChangelogs", Material.WRITTEN_BOOK, "Read changelogs or turn off reminders", this::changelogs);
             if (player.hasPermission("nightbreak.plugins"))
@@ -517,6 +548,8 @@ final class SetupWizard implements Listener {
             view.manage.forEach((slug, root) -> {
                 Integer count = counts.get(slug);
                 String label = name(slug) + (count == null ? "" : " §b(" + count + ")");
+                long fresh = view.installableReleases.stream().filter(id -> view.releases.get(id).owner().equals(slug)).count();
+                if (fresh > 0) label += " §a· " + fresh + " new";
                 button(next, slug, label, icon(slug), "Open /" + root + " setup"
                         + (count == null ? "" : "\n" + missingLabel(count) + ", including locked packs."),
                         () -> run(root + " setup"));
@@ -536,6 +569,63 @@ final class SetupWizard implements Listener {
             show(next);
         }
 
+        void newContent(int requestedPage) {
+            actions.clear();
+            var view = snapshot();
+            var ids = List.copyOf(view.releases.keySet());
+            int pages = Math.max(1, (ids.size() + 3) / 4);
+            int page = Math.clamp(requestedPage, 0, pages - 1);
+            String heading = ids.isEmpty() ? "No new packs" : ids.size() + (ids.size() == 1 ? " new pack" : " new packs");
+            if (pages > 1) heading += " §7· Page " + (page + 1) + "/" + pages;
+            String body = ids.isEmpty() ? "" : "Select a pack to preview it on Nightbreak.";
+            if (view.installableReleases.size() < ids.size())
+                body += "\nPreview only means the plugin can't install it yet.";
+            var next = new SetupPage("New content", heading, body, 1);
+            for (String id : ids.subList(page * 4, Math.min(ids.size(), (page + 1) * 4))) {
+                var item = view.releases.get(id);
+                String title = item.title().replaceFirst("(?i)\\s*\\((free|premium)\\)$", "");
+                String price = item.free() ? "§aFree" : "§6Premium";
+                boolean supported = view.installableReleases.contains(id);
+                String suffix = supported ? price : price + " §7· Preview only";
+                int limit = supported ? 25 : 15;
+                if (title.codePointCount(0, title.length()) > limit)
+                    title = title.substring(0, title.offsetByCodePoints(0, limit - 1)) + "…";
+                next.link("§f" + title + " §7· " + suffix, "https://nightbreak.io/content/" + id + "/",
+                        name(item.owner()) + "\n" + item.title() + "\nPreview on Nightbreak");
+            }
+            if (!view.installableReleases.isEmpty()) {
+                if (SetupContent.linked()) {
+                    var account = NightbreakAccount.getInstance();
+                    button(next, "installNew", "§aInstall accessible new packs", Material.EMERALD,
+                            "Install only new packs you can access across all pages. Affected plugins will reload.",
+                            () -> new SetupInstallAll(plugin, this, account, view.installableReleases).start());
+                } else if (player.hasPermission("nightbreak.login")) {
+                    button(next, "linkNew", "§aLink account to install new packs", Material.EMERALD,
+                            "Return here after linking. Nothing downloads automatically.", () -> {
+                                end("");
+                                NightbreakSetup.link(player, plugin, inventory, "new");
+                            });
+                }
+            }
+            if (page > 0) button(next, "previous", "Previous page", Material.ARROW, "", () -> newContent(page - 1));
+            if (page + 1 < pages) button(next, "next", "Next page", Material.ARROW, "", () -> newContent(page + 1));
+            if (!ids.isEmpty()) {
+                next.link("§bBrowse on Nightbreak", view.contentUrl(), "See content for your installed plugins");
+                button(next, "seen", "Mark all as seen", Material.LIME_DYE, "Clear these packs on all pages for you.", () -> {
+                    state.update(s -> SetupReleases.remember(s, SetupReleases.seen(player), ids));
+                    overview();
+                });
+            }
+            button(next, "alerts", view.newContentMuted ? "§aTurn on new content alerts" : "§cTurn off new content alerts",
+                    view.newContentMuted ? Material.BELL : Material.GRAY_DYE,
+                    "Only changes your new content alerts. Updates and changelogs are separate.", () -> {
+                        setContentAlerts(player, view.newContentMuted);
+                        overview();
+                    });
+            button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
+            show(next);
+        }
+
         void updates() {
             actions.clear();
             var view = snapshot();
@@ -545,7 +635,8 @@ final class SetupWizard implements Listener {
             String body = count == 0 ? "" : jars
                     ? "In-game plugin updates require a Nightbreak or Patreon subscription. Only packs you can access will update."
                     : "Only installed packs your account can access will update.";
-            var next = new SetupPage("Updates", view.updates.isEmpty() ? "No updates available" : "Available updates", body, 1);
+            var next = new SetupPage("Updates", view.updates.isEmpty() ? "No updates available"
+                    : "Available updates §7· §f" + view.updateLabel(), body, 1);
             if (count > 0 && linked) {
                 var account = NightbreakAccount.getInstance();
                 button(next, "updateAll", "§aUpdate all (" + count + (count == 1 ? " update)" : " updates)"),
@@ -555,7 +646,7 @@ final class SetupWizard implements Listener {
                 button(next, "linkUpdates", "§aLink account to update all", Material.EMERALD,
                         (jars ? "Plugin updates require a subscription. " : "") + "Linking returns you here before anything downloads.", () -> {
                             end("");
-                            NightbreakSetup.link(player, plugin, inventory, true);
+                            NightbreakSetup.link(player, plugin, inventory, "updates");
                         });
             }
             view.updates.forEach((slug, update) -> button(next, slug, "§e" + name(slug) + " §7· §f" + update.label(),

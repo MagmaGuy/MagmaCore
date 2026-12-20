@@ -40,6 +40,7 @@ public class SetupMenu {
     @Getter private int currentPage = 1;
     private SetupMenuFilter category;
     private Status status = Status.ALL;
+    private Set<String> newPacks = Set.of();
     private Screen screen = Screen.PACKS;
     private ContentPackage confirming;
     private int confirmSlot;
@@ -51,7 +52,8 @@ public class SetupMenu {
         ALL("All statuses", Material.CHEST),
         INSTALLED("Installed", Material.LIME_DYE),
         AVAILABLE("Available to install", Material.EMERALD),
-        UPDATES("Updates available", Material.CLOCK);
+        UPDATES("Updates available", Material.CLOCK),
+        NEW("New content", Material.NETHER_STAR);
 
         final String label;
         final Material icon;
@@ -61,18 +63,24 @@ public class SetupMenu {
             this.icon = icon;
         }
 
-        boolean matches(ContentPackage pack) {
+        boolean matches(ContentPackage pack, Set<String> newPacks) {
             if (this == ALL) return true;
             if (pack.isComingSoon()) return false;
             ContentState state = pack.getContentState();
             boolean outdated = state == ContentState.OUT_OF_DATE_UPDATABLE || state == ContentState.OUT_OF_DATE_NO_ACCESS;
             return switch (this) {
                 case ALL -> true;
+                case NEW -> isNew(pack, newPacks);
                 case INSTALLED -> outdated || state == ContentState.INSTALLED || state == ContentState.PARTIALLY_INSTALLED;
                 case UPDATES -> outdated;
                 case AVAILABLE -> state == ContentState.NOT_INSTALLED
                         || state == ContentState.NOT_DOWNLOADED && accessible(pack);
             };
+        }
+
+        static boolean isNew(ContentPackage pack, Set<String> newPacks) {
+            return pack instanceof NightbreakManagedContent content && content.getNightbreakSlug() != null
+                    && newPacks.contains(content.getNightbreakSlug());
         }
 
         private static boolean accessible(ContentPackage pack) {
@@ -181,6 +189,8 @@ public class SetupMenu {
     private void draw() {
         inventory.clear();
         actions.clear();
+        if (spec != null && spec.hasContentPackages() && (screen == Screen.PACKS || screen == Screen.STATUS))
+            newPacks = NightbreakSetup.newPacks(ownerPlugin, player);
         switch (screen) {
             case PACKS -> packs();
             case CATEGORY -> categories();
@@ -219,7 +229,7 @@ public class SetupMenu {
     }
 
     private void packs() {
-        var visible = categoryPacks().stream().filter(status::matches).toList();
+        var visible = categoryPacks().stream().filter(pack -> status.matches(pack, newPacks)).toList();
         int pages = Math.max(1, (visible.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         currentPage = Math.clamp(currentPage, 1, pages);
         if (currentPage > 1) button(0, Material.ARROW, "&fPrevious page", () -> { currentPage--; draw(); });
@@ -250,8 +260,18 @@ public class SetupMenu {
             var pack = visible.get(i);
             int slot = 9 + i - start;
             if (spec == null) control(slot, pack);
-            else put(slot, pack.getItemstack(), () -> select(pack, slot));
+            else put(slot, packIcon(pack), () -> select(pack, slot));
         }
+    }
+
+    private ItemStack packIcon(ContentPackage pack) {
+        var item = pack.getItemstack();
+        if (!Status.isNew(pack, newPacks)) return item;
+        var copy = item.clone();
+        var meta = copy.getItemMeta();
+        meta.setDisplayName("§a[New] §r" + meta.getDisplayName());
+        copy.setItemMeta(meta);
+        return copy;
     }
 
     private void nightbreak() {
@@ -295,7 +315,8 @@ public class SetupMenu {
         back();
         int slot = 10;
         for (Status option : Status.values()) {
-            long count = categoryPacks().stream().filter(option::matches).count();
+            if (option == Status.NEW) slot = 22;
+            long count = categoryPacks().stream().filter(pack -> option.matches(pack, newPacks)).count();
             button(slot, option.icon, "&f" + option.label + " &7(" + count + ")", () -> {
                 status = option;
                 currentPage = 1;

@@ -7,6 +7,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
@@ -18,14 +20,30 @@ final class SetupInstallAll {
     private final SetupWizard.Session session;
     private final NightbreakAccount account;
     private final Player player;
+    private final Set<String> selected;
 
     private record Pack(String slug, Peer peer, SetupContent.Entry entry) {}
 
     SetupInstallAll(JavaPlugin plugin, SetupWizard.Session session, NightbreakAccount account) {
+        this(plugin, session, account, null);
+    }
+
+    SetupInstallAll(JavaPlugin plugin, SetupWizard.Session session, NightbreakAccount account, Set<String> selected) {
         this.plugin = plugin;
         this.session = session;
         this.account = account;
+        this.selected = selected == null ? null : Set.copyOf(selected);
         player = session.player;
+    }
+
+    private Map<String, Peer> candidates(Map<String, SetupContent.Entry> catalog) {
+        var plan = session.snapshot();
+        var candidates = plan.packs(player, catalog);
+        if (selected != null) {
+            candidates.keySet().retainAll(selected);
+            candidates.keySet().retainAll(plan.installableReleases);
+        }
+        return candidates;
     }
 
     private boolean valid() {
@@ -36,14 +54,19 @@ final class SetupInstallAll {
 
     void start() {
         if (!valid() || !session.reserve()) return;
-        player.sendMessage("§6Nightbreak §8· §7Checking which missing packs you can install…");
+        player.sendMessage(selected == null ? "§6Nightbreak §8· §7Checking which missing packs you can install…"
+                : "§6Nightbreak §8· §7Checking which new packs you can install…");
         session.catalog(true, catalog -> {
             if (!valid()) return;
             if (catalog == null) {
                 session.end("§eCould not check the Nightbreak catalog. Please try again later.");
                 return;
             }
-            var candidates = session.snapshot().packs(player, catalog);
+            var candidates = candidates(catalog);
+            if (selected != null && !selected.equals(candidates.keySet())) {
+                session.end("§eThe selection changed. Review /nb new.");
+                return;
+            }
             var queue = new ConcurrentLinkedQueue<>(candidates.keySet());
             var allowed = new ConcurrentLinkedQueue<String>();
             var workers = new ArrayList<CompletableFuture<Void>>();
@@ -65,8 +88,8 @@ final class SetupInstallAll {
                             session.end("§eCould not verify access to every pack. Nothing was installed.");
                             return;
                         }
-                        if (!candidates.equals(session.snapshot().packs(player, catalog))) {
-                            session.end("§eThe selection changed. Review /nightbreak setup.");
+                        if (!candidates.equals(candidates(catalog))) {
+                            session.end("§eThe selection changed. Review " + (selected == null ? "/nb setup." : "/nb new."));
                             return;
                         }
                         if (allowed.isEmpty()) {

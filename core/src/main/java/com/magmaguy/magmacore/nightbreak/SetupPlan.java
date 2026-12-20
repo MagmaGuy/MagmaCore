@@ -17,6 +17,9 @@ final class SetupPlan {
     final Map<String, Peer> notices = new LinkedHashMap<>();
     final Map<String, String> changelogs = new LinkedHashMap<>();
     final boolean changelogsMuted;
+    final boolean newContentMuted;
+    final Map<String, SetupContent.Entry> releases = new LinkedHashMap<>();
+    final Set<String> installableReleases = new LinkedHashSet<>();
     final Map<String, Update> updates = new LinkedHashMap<>();
 
     record Update(Peer owner, String version, int packs, Map<String, Integer> installed, boolean permitted) {
@@ -25,11 +28,20 @@ final class SetupPlan {
         }
 
         String label() {
-            var parts = new ArrayList<String>();
-            if (version != null) parts.add("1 plugin");
-            if (packs > 0) parts.add(packs + (packs == 1 ? " pack" : " packs"));
-            return String.join(", ", parts);
+            return updateLabel(version == null ? 0 : 1, packs);
         }
+    }
+
+    String updateLabel() {
+        return updateLabel((int) updates.values().stream().filter(u -> u.version() != null).count(),
+                updates.values().stream().mapToInt(Update::packs).sum());
+    }
+
+    private static String updateLabel(int plugins, int packs) {
+        var parts = new ArrayList<String>();
+        if (plugins > 0) parts.add(plugins + (plugins == 1 ? " plugin" : " plugins"));
+        if (packs > 0) parts.add(packs + (packs == 1 ? " pack" : " packs"));
+        return String.join(", ", parts);
     }
     final Map<String, Set<String>> suggestions = new TreeMap<>(Comparator.comparingInt(SetupPlan::priority)
             .thenComparing(Comparator.naturalOrder()));
@@ -39,8 +51,9 @@ final class SetupPlan {
     final boolean account;
     final boolean style;
 
-    SetupPlan(Player player, YamlConfiguration state) {
+    SetupPlan(Player player, YamlConfiguration state, Map<String, SetupContent.Entry> catalog) {
         changelogsMuted = state.getBoolean(changelogPreference(player));
+        newContentMuted = state.getBoolean(SetupReleases.preference(player));
         var stamp = new StringBuilder();
         boolean requestStyle = false;
         String saved = state.getString("language", "");
@@ -81,6 +94,7 @@ final class SetupPlan {
             });
         }
         style = requestStyle;
+        if (!catalog.isEmpty()) SetupReleases.collect(this, player, state, catalog);
         var installed = state.getConfigurationSection("installed");
         pendingPlugins = installed != null && !installed.getKeys(false).isEmpty();
         account = !content.isEmpty() && player.hasPermission("nightbreak.login")
