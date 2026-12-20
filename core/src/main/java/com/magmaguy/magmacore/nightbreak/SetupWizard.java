@@ -372,9 +372,9 @@ final class SetupWizard implements Listener {
             } else switch (steps.get(position)) {
                 case LANGUAGE -> {
                     next = new SetupPage(title(), "Choose a language for Nightbreak plugins", "", 3);
-                    SetupCopy.LANGUAGES.forEach((key, name) ->
-                            button(next, key, (key.equals(language.isEmpty() ? "english" : language) ? "§a" : "§f") + name,
-                                    Material.BOOK, "Use " + name + " for supported plugins", () -> {
+                    SetupCopy.LANGUAGES.forEach((key, option) ->
+                            button(next, key, (key.equals(language.isEmpty() ? "english" : language) ? "§a" : "§f") + option.label(),
+                                    Material.BOOK, option.heading(), () -> {
                                         language = key;
                                         advance();
                                     }));
@@ -424,7 +424,7 @@ final class SetupWizard implements Listener {
         String selection() {
             var names = initial.pending.stream().map(p -> name(p.slug())).toList();
             return String.join(", ", names)
-                    + (language.isEmpty() ? "" : "\n" + SetupCopy.LANGUAGES.get(language))
+                    + (language.isEmpty() ? "" : "\n" + SetupCopy.LANGUAGES.get(language).heading())
                     + (style.isEmpty() ? "" : "\n" + SetupCopy.STYLES.get(style).label());
         }
 
@@ -655,7 +655,7 @@ final class SetupWizard implements Listener {
                             () -> newContent(page));
                 } else if (SetupContent.linked()) {
                     var account = NightbreakAccount.getInstance();
-                    String label = available < ids.size() ? "Download all (available to me)" : "Download all";
+                    String label = available < ids.size() ? "Download all available to me" : "Download all";
                     button(next, "installNew", "§a" + label, Material.EMERALD,
                             "Install all new packs you can access across all pages. Affected plugins will reload.",
                             () -> new SetupInstallAll(plugin, this, account, view.installableReleases).start());
@@ -702,15 +702,16 @@ final class SetupWizard implements Listener {
             actions.clear();
             var view = snapshot();
             var downloads = new SetupDownloads(this, view, plugin);
-            downloads.updates(() -> updateRows(view, downloads));
+            downloads.updates(() -> updateRows(view, downloads, 0));
         }
 
-        void updateRows(SetupPlan view, SetupDownloads downloads) {
+        void updateRows(SetupPlan view, SetupDownloads downloads, int page) {
+            actions.clear();
             int count = view.updateCount();
             boolean linked = SetupContent.linked();
             boolean jars = view.updates.values().stream().anyMatch(u -> u.permitted() && u.version() != null);
             String body = count == 0 ? "" : jars
-                    ? "In-game plugin updates require a Nightbreak or Patreon subscription. Only packs you can access will update."
+                    ? SetupCopy.PLUGIN_UPDATES + (downloads.hasPackUpdates() ? "\nOnly packs you can access will update." : "")
                     : "Only installed packs your account can access will update.";
             var next = new SetupPage("Updates", view.updates.isEmpty() ? "No updates available"
                     : "Available updates §7· §f" + view.updateLabel(), body, 1);
@@ -718,18 +719,29 @@ final class SetupWizard implements Listener {
                 downloads.button(next, false, this::updates);
             } else if (count > 0 && player.hasPermission("nightbreak.login")) {
                 button(next, "linkUpdates", "§aLink account to update all", Material.EMERALD,
-                        (jars ? "Plugin updates require a subscription. " : "") + "Linking returns you here before anything downloads.", () -> {
+                        "Linking is free. You’ll return here before anything downloads.", () -> {
                             end("");
                             NightbreakSetup.link(player, plugin, inventory, "updates");
                         });
             }
-            view.updates.forEach((slug, update) -> button(next, slug, "§e" + name(slug) + " §7· §f" + update.label(),
-                    icon(slug), (update.version() == null ? "" : "Plugin " + update.version() + "\n")
-                            + (update.packs() > 0 ? "Review pack updates" : "Review plugin update"), () -> {
-                        end("");
-                        if (!Boolean.TRUE.equals(update.owner().call(player, "reviewUpdates", Boolean.toString(update.packs() > 0))))
-                            player.performCommand(view.manage.get(slug) + " setup");
-                    }));
+            view.updates.forEach((slug, update) -> {
+                if (update.version() != null && downloads.manualDownload(slug)) {
+                    var entry = NightbreakPluginCatalog.find(slug);
+                    if (entry.isPresent()) {
+                        next.link("§bFree download §7· §f" + name(slug), entry.get().downloadPageUrl(),
+                                "Download " + name(slug) + " " + update.version() + " to install manually.");
+                        if (update.permitted()) return;
+                    }
+                }
+                button(next, slug, "§e" + name(slug) + " §7· §f" + update.label(),
+                        icon(slug), (update.version() == null ? "" : "Plugin " + update.version() + "\n")
+                                + (update.packs() > 0 ? "Review pack updates" : "Review plugin update"), () -> {
+                            end("");
+                            if (!Boolean.TRUE.equals(update.owner().call(player, "reviewUpdates", Boolean.toString(update.packs() > 0))))
+                                player.performCommand(view.manage.get(slug) + " setup");
+                        });
+            });
+            downloads.packRows(next, page, index -> updateRows(view, downloads, index));
             button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
             show(next);
         }

@@ -7,6 +7,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /** Preview access without downloading anything. Unknown decisions stay actionable.
  * Install and update handlers revalidate the account, permissions and files on click. */
@@ -18,6 +19,7 @@ final class SetupDownloads {
     private final Set<String> missing = new LinkedHashSet<>();
     private final Set<String> updates = new LinkedHashSet<>();
     private final Set<String> jars = new LinkedHashSet<>();
+    private Map<String, SetupContent.Entry> catalog = Map.of();
     private final Map<Key, Boolean> access = new HashMap<>();
     private record Key(String id, boolean jar) {}
 
@@ -36,6 +38,7 @@ final class SetupDownloads {
                 else session.end("§eCouldn't load the pack list. Try /nb setup again.");
                 return;
             }
+            this.catalog = catalog;
             plan.packs(session.player, catalog).forEach((id, peer) -> {
                 if (owner == null || owner.equals(peer.slug()) && filter.contains(id)) missing.add(id);
             });
@@ -63,7 +66,11 @@ final class SetupDownloads {
         var checks = new ArrayList<Key>();
         jars.forEach(id -> checks.add(new Key(id, true)));
         updates.forEach(id -> checks.add(new Key(id, false)));
-        check(checks, render);
+        if (updates.isEmpty()) check(checks, render);
+        else session.downloadCatalog(entries -> {
+            if (entries != null) catalog = entries;
+            check(checks, render);
+        });
     }
 
     void subscription(String slug, Consumer<Boolean> render) {
@@ -124,42 +131,95 @@ final class SetupDownloads {
                     Material.BARRIER, "Click to check availability again.", retry);
             return;
         }
-        String label = verified ? verb + " all" + (count < total ? " (available to me)" : "") + " · " + count
+        String label = verified ? verb + " all" + (count < total ? " available to me" : "") + " · " + count
                 : verb + " available";
         String detail = (verified ? count + " of " + total + " available to you." : "Access will be checked on click.")
-                + (install ? " Only missing packs." : " Only reviewed updates.") + " Affected plugins may reload.";
+                + (install ? " Only missing packs across all pages." : " Only reviewed updates across all pages.") + " Affected plugins may reload.";
         session.button(page, id, "§a" + label, Material.EMERALD, detail, () -> {
             if (install) new SetupInstallAll(plugin, session, account, packs, false).start();
             else new SetupUpdateAll(plugin, session, plan, account, packs, plugins).start();
         });
     }
 
+    boolean hasPackUpdates() {
+        return !updates.isEmpty();
+    }
+
+    boolean manualDownload(String slug) {
+        return account == null || Boolean.FALSE.equals(access.get(new Key(slug, true)));
+    }
+
+    private static final int PAGE_SIZE = 4;
+
+    private String title(String id) {
+        var entry = catalog.get(id);
+        return entry == null ? id : entry.title().replaceFirst("(?i)\\s*\\((free|premium)\\)$", "");
+    }
+
+    // Keep unavailable packs in the review. Only the download selection is filtered by access.
+    void packRows(SetupPage page, int index, IntConsumer turn) {
+        var ids = new ArrayList<String>();
+        var byTitle = Comparator.comparing(this::title, String.CASE_INSENSITIVE_ORDER).thenComparing(id -> id);
+        ids.addAll(updates.stream().sorted(byTitle).toList());
+        ids.addAll(missing.stream().sorted(byTitle).toList());
+        int first = index * PAGE_SIZE;
+        int end = Math.min(first + PAGE_SIZE, ids.size());
+        for (String id : ids.subList(first, end)) {
+            boolean install = missing.contains(id);
+            Boolean allowed = access.get(new Key(id, false));
+            var entry = catalog.get(id);
+            String detail = (entry == null ? "" : SetupWizard.name(entry.owner()) + "\n") + title(id) + "\n";
+            if (account == null || Boolean.FALSE.equals(allowed)) {
+                String label = account == null ? "Preview" : install ? "Locked" : "Locked update";
+                page.link("§6" + label + " §7· §f" + SetupCopy.shorten(title(id), 32 - label.length()),
+                        "https://nightbreak.io/content/" + id + "/",
+                        detail + (account == null ? "Preview on Nightbreak." : "View access options on Nightbreak."));
+                continue;
+            }
+            String action = install ? "Install" : "Update";
+            session.button(page, "pack-" + id, "§a" + action + " §7· §f" + SetupCopy.shorten(title(id), 24),
+                    install ? Material.CHEST : Material.CLOCK,
+                    detail + (allowed == null ? "Access will be checked on click. " : "")
+                            + action + " only this pack. Its plugin may reload.",
+                    () -> {
+                        if (install) new SetupInstallAll(plugin, session, account, Set.of(id), false).start();
+                        else new SetupUpdateAll(plugin, session, plan, account, Set.of(id), Set.of()).start();
+                    });
+        }
+        if (index > 0) session.button(page, "previous", "Previous page", Material.ARROW, "", () -> turn.accept(index - 1));
+        if (end < ids.size()) session.button(page, "next", "Next page", Material.ARROW, "", () -> turn.accept(index + 1));
+    }
+
     void review(String owner, String filter, Set<String> packs) {
-        var player = session.player;
         var root = plan.manage.get(owner);
         if (root == null || plan.content.stream().noneMatch(peer -> peer.slug().equals(owner))) {
             session.end("§eYou can no longer manage these packs.");
             return;
         }
-        Runnable back = () -> session.run(root + " setup");
-        Runnable render = () -> {
-            session.actions.clear();
-            var page = new SetupPage("Downloads", SetupWizard.name(owner), filter + "\nAll matching pages · Content only", 1);
-            if (account == null && player.hasPermission("nightbreak.login")) {
-                session.button(page, "link", "§aLink account for downloads", Material.EMERALD,
-                        "Return to this plugin after linking.", () -> {
-                            session.end("");
-                            NightbreakSetup.link(player, plugin, session.inventory, "plugin-" + owner);
-                        });
-            } else if (account != null) {
-                Runnable retry = () -> new SetupDownloads(session, session.snapshot(), plugin).review(owner, filter, packs);
-                if (!missing.isEmpty() || updates.isEmpty()) button(page, true, retry);
-                if (!updates.isEmpty()) button(page, false, retry);
-            }
-            session.button(page, "back", "Back", Material.ARROW, "Return to your selection", back);
-            session.show(page);
-        };
-        if (account == null) render.run();
-        else installs(owner, packs, render);
+        Runnable retry = () -> new SetupDownloads(session, session.snapshot(), plugin).review(owner, filter, packs);
+        installs(owner, packs, () -> reviewPage(owner, filter, root, retry, 0));
+    }
+
+    private void reviewPage(String owner, String filter, String root, Runnable retry, int index) {
+        session.actions.clear();
+        var summary = new ArrayList<String>();
+        if (!missing.isEmpty()) summary.add(missing.size() + (missing.size() == 1 ? " missing pack" : " missing packs"));
+        if (!updates.isEmpty()) summary.add(updates.size() + (updates.size() == 1 ? " pack update" : " pack updates"));
+        int pages = (missing.size() + updates.size() + PAGE_SIZE - 1) / PAGE_SIZE;
+        String heading = SetupWizard.name(owner) + (pages > 1 ? " §7· Page " + (index + 1) + "/" + pages : "");
+        var page = new SetupPage("Review packs", heading, filter + "\n" + String.join(" · ", summary), 1);
+        if (account == null && session.player.hasPermission("nightbreak.login")) {
+            session.button(page, "link", "§aLink account for downloads", Material.EMERALD,
+                    "Return to this plugin after linking.", () -> {
+                        session.end("");
+                        NightbreakSetup.link(session.player, plugin, session.inventory, "plugin-" + owner);
+                    });
+        } else if (account != null) {
+            if (!missing.isEmpty() || updates.isEmpty()) button(page, true, retry);
+            if (!updates.isEmpty()) button(page, false, retry);
+        }
+        packRows(page, index, next -> reviewPage(owner, filter, root, retry, next));
+        session.button(page, "back", "Back", Material.ARROW, "Return to your selection", () -> session.run(root + " setup"));
+        session.show(page);
     }
 }

@@ -133,7 +133,7 @@ final class NightbreakPluginUpdateMessages {
                                     NightbreakPluginSpec spec,
                                     NightbreakPluginUpdater.PluginUpdateDownload result) {
         sendSeparator(sender);
-        Logger.sendSimpleMessage(sender, "&eIn-game plugin updates are a supporter convenience.");
+        Logger.sendSimpleMessage(sender, "&7" + SetupCopy.PLUGIN_UPDATES);
         NightbreakSetupMenuHelper.sendLinkCommand(sender, "&7Connect this server with ");
         sendManualDownload(sender, result.downloadPageUrl());
         sendSeparator(sender);
@@ -143,11 +143,8 @@ final class NightbreakPluginUpdateMessages {
                                      NightbreakPluginSpec spec,
                                      NightbreakPluginUpdater.PluginUpdateDownload result) {
         sendSeparator(sender);
-        Logger.sendSimpleMessage(sender, "&eThe server declined the automatic plugin update for &f" + spec.displayName() + "&e.");
-        Logger.sendSimpleMessage(sender, "&7In-game plugin updates need an active subscription, on Nightbreak or on Patreon.");
-        if (result.detail() != null && !result.detail().isBlank()) {
-            Logger.sendSimpleMessage(sender, "&8Remote says: &7" + result.detail());
-        }
+        Logger.sendSimpleMessage(sender, "&eCouldn’t auto-update &f" + spec.displayName() + "&e in-game.");
+        Logger.sendSimpleMessage(sender, "&7" + SetupCopy.PLUGIN_UPDATES);
         sendManualDownload(sender, result.downloadPageUrl());
         sendSeparator(sender);
     }
@@ -169,7 +166,7 @@ final class NightbreakPluginUpdateMessages {
 
     private static void sendManualDownload(CommandSender sender, String downloadPageUrl) {
         sendLink(sender,
-                "&7Manual download page: ",
+                "&7Free manual download: ",
                 "&9&n" + downloadPageUrl,
                 "&7Click to open the public download page.",
                 downloadPageUrl);

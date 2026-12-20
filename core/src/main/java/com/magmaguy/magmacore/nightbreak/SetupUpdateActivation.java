@@ -64,8 +64,8 @@ final class SetupUpdateActivation implements Runnable {
         if (updated > 0) lines.add("§a" + updated + (updated == 1 ? " update applied." : " updates applied."));
         if (!waiting.isEmpty()) lines.add("§eWhen the server is empty: " + String.join(", ", waiting) + ".");
         if (!restart.isEmpty()) lines.add("§eRestart required: " + String.join(", ", restart) + ".");
-        if (supporter > 0) lines.add("§e" + supporter + (supporter == 1 ? " plugin update requires" : " plugin updates require")
-                + " a Nightbreak or Patreon subscription.");
+        if (supporter > 0) lines.add("§eSkipped " + supporter + (supporter == 1 ? " plugin." : " plugins.")
+                + " §7Manual updates are free. In-game auto-updates need a Nightbreak or Patreon subscription.");
         if (locked > 0) lines.add("§7No access to " + locked + (locked == 1 ? " pack." : " packs."));
         if (failed > 0) lines.add("§c" + failed + " unconfirmed. Check /nb updates.");
         player.sendMessage("§6Nightbreak §8· " + String.join(" ", lines));

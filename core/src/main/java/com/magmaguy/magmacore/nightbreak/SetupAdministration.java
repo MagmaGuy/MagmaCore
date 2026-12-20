@@ -105,8 +105,8 @@ final class SetupAdministration {
         boolean linked = SetupContent.linked();
         String status = !linked ? "Link for free to install available packs."
                 : subscriber == null ? "Couldn't verify subscription access."
-                : subscriber ? "§aYour subscription includes in-game plugin updates."
-                : "In-game plugin updates require a subscription. Pack access is checked separately.";
+                : subscriber ? "Plugin updates are free. §aYour subscription enables in-game auto-updates without a restart where supported. Thanks for helping pay for our servers!"
+                : SetupCopy.PLUGIN_UPDATES + " Pack access is separate.";
         var next = page("Account", "Nightbreak · " + linkStatus(), status);
         if (linked) add(next, "Check access again", Material.CLOCK, "Refresh subscription status", this::account);
         add(next, linked ? "Switch account" : "§aLink account", Material.EMERALD, "Open the secure Nightbreak link", () -> {
@@ -130,7 +130,7 @@ final class SetupAdministration {
         for (Peer peer : session.snapshot().administrators)
             if (peer.call(player, "automatic") instanceof Boolean enabled) plugins.put(peer, enabled);
         var next = page("Auto updates", "Automatic downloads",
-                "Checks at startup and daily. Plugin updates require a subscription. Only accessible content updates download.");
+                "Checks at startup and daily. Only packs you can access will update.\n" + SetupCopy.PLUGIN_UPDATES);
         if (plugins.size() > 1) {
             for (boolean enable : List.of(true, false)) {
                 if (!plugins.containsValue(!enable)) continue;
@@ -171,11 +171,18 @@ final class SetupAdministration {
         session.actions.clear();
         var current = new HashSet<>(targets.values());
         var next = new SetupPage("Language", "Choose a language", "For " + names(targets.keySet()), 3);
-        SetupCopy.LANGUAGES.forEach((id, label) -> session.button(next, id,
-                (current.size() == 1 && current.contains(id) ? "§a" : "§f") + label, Material.PAPER, label, () ->
-                        confirm("Use " + label + "?", "This replaces the language for " + names(targets.keySet())
-                                + ". Restart to apply.", "§aSave language", () -> saveLanguage(targets, id), this::languages)));
+        SetupCopy.LANGUAGES.forEach((id, language) -> session.button(next, id,
+                (current.size() == 1 && current.contains(id) ? "§a" : "§f") + language.label(),
+                Material.PAPER, language.heading(), () -> confirmLanguage(targets, id, language)));
         show(next, this::settings);
+    }
+
+    private void confirmLanguage(Map<Peer, String> targets, String id, SetupCopy.Language language) {
+        String body = names(targets.keySet()) + "\n\n" + language.prompt();
+        var next = page("Confirm", language.heading(), body);
+        add(next, "§a" + language.saveLabel(), Material.LIME_DYE, body, () -> saveLanguage(targets, id));
+        session.button(next, "back", language.backLabel(), Material.ARROW, "", this::languages);
+        session.show(next);
     }
 
     private static String names(Collection<Peer> targets) {

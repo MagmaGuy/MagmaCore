@@ -113,7 +113,8 @@ public final class NightbreakSetupControls {
                 model = NightbreakSetupIcons.MODEL_UPDATE;
                 lore = List.of("&7Installed: &f" + check.localVersion(),
                         "&7Available: &a" + check.remoteVersion(),
-                        "&7Click to download the plugin update.",
+                        "&7Manual plugin updates are free.",
+                        "&7Subscribers can click to update in-game.",
                         switch (NightbreakPluginHotSwap.applyMode(plugin)) {
                             case NightbreakPluginHotSwap.MODE_IMMEDIATELY -> "&7It is applied without a restart once downloaded.";
                             case NightbreakPluginHotSwap.MODE_WHEN_EMPTY -> "&7It is applied the next time no players are online.";
@@ -186,6 +187,8 @@ public final class NightbreakSetupControls {
             boolean hasContent = spec.hasContentPackages();
             String applyMode = NightbreakPluginHotSwap.applyMode(plugin);
             List<String> lore = new ArrayList<>();
+            lore.add("&7Manual plugin updates are free.");
+            lore.add("&7In-game plugin auto-updates need a subscription.");
             if (enabled) {
                 lore.add("&7" + spec.displayName() + " checks on startup.");
                 lore.add(hasContent ? "&7Plugin and content updates download automatically." : "&7Plugin updates download automatically.");
