@@ -1153,6 +1153,8 @@ public class NightbreakAccount {
         info.itchLink = extractJsonString(json, "itchLink");
         info.error = extractJsonString(json, "error");
         info.message = extractJsonString(json, "message");
+        if (!info.isError() && (!json.has("hasAccess") || json.get("hasAccess").isJsonNull()))
+            throw new IllegalArgumentException("Missing access decision");
         return info;
     }
 

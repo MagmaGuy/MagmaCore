@@ -14,6 +14,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import static com.magmaguy.magmacore.nightbreak.NightbreakSetup.Peer;
@@ -569,9 +570,34 @@ final class SetupWizard implements Listener {
             show(next);
         }
 
+        private record ReleaseAccess(NightbreakAccount account, Set<String> packs, boolean locked) {}
+
         void newContent(int requestedPage) {
+            newContent(requestedPage, null);
+        }
+
+        void newContent(int requestedPage, ReleaseAccess checked) {
             actions.clear();
             var view = snapshot();
+            var account = SetupContent.linked() ? NightbreakAccount.getInstance() : null;
+            var packs = view.installableReleases;
+            // A single free pack anywhere in the list keeps Download all available. Only check
+            // premium-only selections, and reuse that answer while paging through the same list.
+            if (account == null || packs.isEmpty() || packs.stream().anyMatch(id -> view.releases.get(id).free())) {
+                showNewContent(requestedPage, view, null);
+            } else if (checked != null && checked.account() == account && checked.packs().equals(packs)) {
+                showNewContent(requestedPage, view, checked);
+            } else {
+                SetupInstallAll.accessible(plugin, account, packs).orTimeout(2, TimeUnit.SECONDS)
+                        .whenComplete((allowed, failure) -> sync(() -> {
+                            // Unknown access is retryable. Only a confirmed denial for every pack can lock the button.
+                            boolean locked = failure == null && allowed.isEmpty();
+                            newContent(requestedPage, new ReleaseAccess(account, packs, locked));
+                        }));
+            }
+        }
+
+        void showNewContent(int requestedPage, SetupPlan view, ReleaseAccess checked) {
             var ids = List.copyOf(view.releases.keySet());
             int pages = Math.max(1, (ids.size() + 3) / 4);
             int page = Math.clamp(requestedPage, 0, pages - 1);
@@ -581,6 +607,24 @@ final class SetupWizard implements Listener {
             if (view.installableReleases.size() < ids.size())
                 body += "\nPreview only means the plugin can't install it yet.";
             var next = new SetupPage("New content", heading, body, 1);
+            if (!view.installableReleases.isEmpty()) {
+                if (checked != null && checked.locked()) {
+                    button(next, "checkNew", "§7Download all §8· §6No access", Material.BARRIER,
+                            "Your account can't access the remaining premium packs. Click to check again.",
+                            () -> newContent(page));
+                } else if (SetupContent.linked()) {
+                    var account = NightbreakAccount.getInstance();
+                    button(next, "installNew", "§aDownload all", Material.EMERALD,
+                            "Install all new packs you can access across all pages. Affected plugins will reload.",
+                            () -> new SetupInstallAll(plugin, this, account, view.installableReleases).start());
+                } else if (player.hasPermission("nightbreak.login")) {
+                    button(next, "linkNew", "§aDownload all §7· Link account", Material.EMERALD,
+                            "Link your account first. You'll return here before anything downloads.", () -> {
+                                end("");
+                                NightbreakSetup.link(player, plugin, inventory, "new");
+                            });
+                }
+            }
             for (String id : ids.subList(page * 4, Math.min(ids.size(), (page + 1) * 4))) {
                 var item = view.releases.get(id);
                 String title = item.title().replaceFirst("(?i)\\s*\\((free|premium)\\)$", "");
@@ -593,22 +637,8 @@ final class SetupWizard implements Listener {
                 next.link("§f" + title + " §7· " + suffix, "https://nightbreak.io/content/" + id + "/",
                         name(item.owner()) + "\n" + item.title() + "\nPreview on Nightbreak");
             }
-            if (!view.installableReleases.isEmpty()) {
-                if (SetupContent.linked()) {
-                    var account = NightbreakAccount.getInstance();
-                    button(next, "installNew", "§aInstall accessible new packs", Material.EMERALD,
-                            "Install only new packs you can access across all pages. Affected plugins will reload.",
-                            () -> new SetupInstallAll(plugin, this, account, view.installableReleases).start());
-                } else if (player.hasPermission("nightbreak.login")) {
-                    button(next, "linkNew", "§aLink account to install new packs", Material.EMERALD,
-                            "Return here after linking. Nothing downloads automatically.", () -> {
-                                end("");
-                                NightbreakSetup.link(player, plugin, inventory, "new");
-                            });
-                }
-            }
-            if (page > 0) button(next, "previous", "Previous page", Material.ARROW, "", () -> newContent(page - 1));
-            if (page + 1 < pages) button(next, "next", "Next page", Material.ARROW, "", () -> newContent(page + 1));
+            if (page > 0) button(next, "previous", "Previous page", Material.ARROW, "", () -> newContent(page - 1, checked));
+            if (page + 1 < pages) button(next, "next", "Next page", Material.ARROW, "", () -> newContent(page + 1, checked));
             if (!ids.isEmpty()) {
                 next.link("§bBrowse on Nightbreak", view.contentUrl(), "See content for your installed plugins");
                 button(next, "seen", "Mark all as seen", Material.LIME_DYE, "Clear these packs on all pages for you.", () -> {

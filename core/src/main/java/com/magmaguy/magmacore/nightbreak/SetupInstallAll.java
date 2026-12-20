@@ -52,6 +52,29 @@ final class SetupInstallAll {
         return false;
     }
 
+    // Both the menu and the download use the linked server's permissions. Always check again on click.
+    static CompletableFuture<Set<String>> accessible(JavaPlugin plugin, NightbreakAccount account, Set<String> slugs) {
+        var queue = new ConcurrentLinkedQueue<>(slugs);
+        var allowed = new ConcurrentLinkedQueue<String>();
+        var workers = new ArrayList<CompletableFuture<Void>>();
+        for (int i = 0; i < Math.min(3, slugs.size()); i++) {
+            workers.add(CompletableFuture.runAsync(() -> {
+                String slug;
+                while ((slug = queue.poll()) != null) {
+                    if (account != NightbreakAccount.getInstance()) throw new IllegalStateException("Account changed");
+                    var info = account.checkAccess(slug);
+                    if (info == null || info.isError() || !slug.equals(info.slug))
+                        throw new IllegalStateException("Could not check access for " + slug);
+                    if (info.hasAccess) allowed.add(slug);
+                }
+            }, task -> Bukkit.getScheduler().runTaskAsynchronously(plugin, task)));
+        }
+        var result = CompletableFuture.allOf(workers.toArray(CompletableFuture[]::new))
+                .thenApply(ignored -> Set.copyOf(allowed));
+        result.whenComplete((ignored, failure) -> queue.clear());
+        return result;
+    }
+
     void start() {
         if (!valid() || !session.reserve()) return;
         player.sendMessage(selected == null ? "§6Nightbreak §8· §7Checking which missing packs you can install…"
@@ -67,21 +90,7 @@ final class SetupInstallAll {
                 session.end("§eThe selection changed. Review /nb new.");
                 return;
             }
-            var queue = new ConcurrentLinkedQueue<>(candidates.keySet());
-            var allowed = new ConcurrentLinkedQueue<String>();
-            var workers = new ArrayList<CompletableFuture<Void>>();
-            for (int i = 0; i < Math.min(3, candidates.size()); i++) {
-                workers.add(CompletableFuture.runAsync(() -> {
-                    String slug;
-                    while ((slug = queue.poll()) != null && account == NightbreakAccount.getInstance()) {
-                        var info = account.checkAccess(slug);
-                        if (info == null || info.isError() || !slug.equals(info.slug))
-                            throw new IllegalStateException("Could not check access for " + slug);
-                        if (info.hasAccess) allowed.add(slug);
-                    }
-                }, task -> Bukkit.getScheduler().runTaskAsynchronously(plugin, task)));
-            }
-            CompletableFuture.allOf(workers.toArray(CompletableFuture[]::new)).whenComplete((ignored, failure) ->
+            accessible(plugin, account, candidates.keySet()).whenComplete((allowed, failure) ->
                     session.sync(() -> {
                         if (!valid()) return;
                         if (failure != null) {
