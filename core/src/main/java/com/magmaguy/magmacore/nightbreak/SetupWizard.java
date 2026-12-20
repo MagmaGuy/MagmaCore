@@ -48,18 +48,9 @@ final class SetupWizard implements Listener {
             prompt(player, "Updates available §7· §f" + plan.updateLabel(), "Review", "/nightbreak updates");
             player.setMetadata(NightbreakSetup.UPDATES_SHOWN, new FixedMetadataValue(plugin, true));
         }
-        if (sessions.containsKey(player.getUniqueId())) return false;
-        if (plan.pending.isEmpty() && !plan.newContentMuted && !plan.releases.isEmpty()) {
-            String key = SetupReleases.announced(player);
-            var fresh = new LinkedHashSet<>(plan.releases.keySet());
-            fresh.removeAll(settings.getStringList(key));
-            if (!fresh.isEmpty()) {
-                prompt(player, fresh.size() + (fresh.size() == 1 ? " new content pack" : " new content packs"),
-                        "Explore", "/nightbreak new");
-                state.update(s -> SetupReleases.remember(s, key, fresh));
-            }
-        }
-        if (player.hasMetadata(NightbreakSetup.INVITED)) return false;
+        // Setup and the optional shortcuts share one line per login. A late catalog
+        // refresh must leave any unsent packs eligible for the next login.
+        if (sessions.containsKey(player.getUniqueId()) || player.hasMetadata(NightbreakSetup.INVITED)) return false;
         if (!plan.pending.isEmpty() && !SetupState.snoozed(settings, player.getUniqueId(), System.currentTimeMillis())) {
             prompt(player, "Finish server setup", "Set up", "/nightbreak setup",
                     "Later", "Remind me in seven days", "/nightbreak later");
@@ -71,14 +62,20 @@ final class SetupWizard implements Listener {
         String changelogs = plan.changelogsMuted || plan.changelogs.isEmpty() ? null : digest(plan.changelogs);
         boolean needsAttention = notices != null && !notices.equals(settings.getString(noticeKey));
         boolean unread = changelogs != null && !changelogs.equals(settings.getString(changelogKey));
-        if (needsAttention) prompt(player, "Server configuration needs attention", "Review", "/nightbreak attention");
-        if (unread) prompt(player, "Changelogs", "Read", "/nightbreak changelogs",
-                "Never show again", "Turn off your changelog reminders for all plugins permanently", "/nightbreak changelogs off");
-        if (needsAttention || unread) state.update(s -> {
+        String packKey = SetupReleases.announced(player);
+        var fresh = new LinkedHashSet<String>();
+        if (plan.pending.isEmpty() && !plan.newContentMuted && !plan.releases.isEmpty()) {
+            fresh.addAll(plan.releases.keySet());
+            fresh.removeAll(settings.getStringList(packKey));
+        }
+        if (!needsAttention && fresh.isEmpty() && !unread) return false;
+        SetupAlerts.send(player, needsAttention ? plan.notices.size() : 0, fresh.size(), unread);
+        state.update(s -> {
             if (needsAttention) s.set(noticeKey, notices);
+            if (!fresh.isEmpty()) SetupReleases.remember(s, packKey, fresh);
             if (unread) s.set(changelogKey, changelogs);
         });
-        return needsAttention || unread;
+        return true;
     }
 
     private static String digest(Object value) {
