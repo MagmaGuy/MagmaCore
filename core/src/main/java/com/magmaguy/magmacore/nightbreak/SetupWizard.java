@@ -570,7 +570,7 @@ final class SetupWizard implements Listener {
             show(next);
         }
 
-        private record ReleaseAccess(NightbreakAccount account, Set<String> packs, boolean locked) {}
+        private record ReleaseAccess(NightbreakAccount account, Set<String> premium, int denied) {}
 
         void newContent(int requestedPage) {
             newContent(requestedPage, null);
@@ -580,19 +580,19 @@ final class SetupWizard implements Listener {
             actions.clear();
             var view = snapshot();
             var account = SetupContent.linked() ? NightbreakAccount.getInstance() : null;
-            var packs = view.installableReleases;
-            // A single free pack anywhere in the list keeps Download all available. Only check
-            // premium-only selections, and reuse that answer while paging through the same list.
-            if (account == null || packs.isEmpty() || packs.stream().anyMatch(id -> view.releases.get(id).free())) {
+            // Even a mixed list can be fully accessible. Check just its premium packs across all pages.
+            var premium = new LinkedHashSet<>(view.installableReleases);
+            premium.removeIf(id -> view.releases.get(id).free());
+            if (account == null || premium.isEmpty()) {
                 showNewContent(requestedPage, view, null);
-            } else if (checked != null && checked.account() == account && checked.packs().equals(packs)) {
+            } else if (checked != null && checked.account() == account && checked.premium().equals(premium)) {
                 showNewContent(requestedPage, view, checked);
             } else {
-                SetupInstallAll.accessible(plugin, account, packs).orTimeout(2, TimeUnit.SECONDS)
+                SetupInstallAll.accessible(plugin, account, premium).orTimeout(2, TimeUnit.SECONDS)
                         .whenComplete((allowed, failure) -> sync(() -> {
-                            // Unknown access is retryable. Only a confirmed denial for every pack can lock the button.
-                            boolean locked = failure == null && allowed.isEmpty();
-                            newContent(requestedPage, new ReleaseAccess(account, packs, locked));
+                            // Count only confirmed denials. Downloading always checks access again.
+                            int denied = failure == null ? premium.size() - allowed.size() : 0;
+                            newContent(requestedPage, new ReleaseAccess(account, premium, denied));
                         }));
             }
         }
@@ -608,13 +608,15 @@ final class SetupWizard implements Listener {
                 body += "\nPreview only means the plugin can't install it yet.";
             var next = new SetupPage("New content", heading, body, 1);
             if (!view.installableReleases.isEmpty()) {
-                if (checked != null && checked.locked()) {
+                int available = view.installableReleases.size() - (checked == null ? 0 : checked.denied());
+                if (available == 0) {
                     button(next, "checkNew", "§7Download all §8· §6No access", Material.BARRIER,
                             "Your account can't access the remaining premium packs. Click to check again.",
                             () -> newContent(page));
                 } else if (SetupContent.linked()) {
                     var account = NightbreakAccount.getInstance();
-                    button(next, "installNew", "§aDownload all", Material.EMERALD,
+                    String label = available < ids.size() ? "Download all (available to me)" : "Download all";
+                    button(next, "installNew", "§a" + label, Material.EMERALD,
                             "Install all new packs you can access across all pages. Affected plugins will reload.",
                             () -> new SetupInstallAll(plugin, this, account, view.installableReleases).start());
                 } else if (player.hasPermission("nightbreak.login")) {
