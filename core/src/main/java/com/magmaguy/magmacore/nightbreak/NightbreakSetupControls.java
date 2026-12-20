@@ -54,57 +54,16 @@ public final class NightbreakSetupControls {
     }
 
     public static MenuButton setupInfoButton(NightbreakPluginSpec spec, String wikiUrl, String discordUrl) {
-        String recommendedCommand = "/" + spec.rootCommand() + " recommendedplugins";
-        List<String> lore = new ArrayList<>();
-        lore.add("&2To setup the optional/recommended content for " + spec.displayName() + ":");
-        lore.add("&6- &fLink this server with &a/nightbreaklogin");
-        if (NightbreakSubcommands.isRegistered(null, spec, NightbreakSubcommands.RECOMMENDED_PLUGINS)) {
-            lore.add("&6- &fCheck recommended plugins with &a" + recommendedCommand);
-        }
-        lore.add("&6- &fCheck out MagmaGuy's other plugins");
-        lore.add("&f  with &a/nightbreak plugins");
-        lore.add("&2That's it!");
-        lore.add("&6Click for more info and links!");
-        return new MenuButton(ItemStackGenerator.generateSkullItemStack("magmaguy",
-                "&2Installation tips:",
-                lore)) {
+        var lore = new ArrayList<String>();
+        lore.add("&7Explore content, commands and support.");
+        if (!SetupContent.linked())
+            lore.add(NightbreakAccount.hasToken() ? "&eReconnect your Nightbreak account." : "&7Optional: link to download in-game.");
+        return new MenuButton(ItemStackGenerator.generateSkullItemStack("magmaguy", "&b" + spec.displayName() + " guide", lore)) {
             @Override
             public void onClick(Player player) {
                 player.closeInventory();
-                Logger.sendSimpleMessage(player, NightbreakSetupMenuHelper.getSeparator());
-                Logger.sendSimpleMessage(player, "&6&l" + spec.displayName() + " setup resources:");
-                player.spigot().sendMessage(
-                        SpigotMessage.simpleMessage("&2&lDiscord support: "),
-                        SpigotMessage.hoverLinkMessage("&a" + discordUrl,
-                                "&7Click to open Discord support.",
-                                discordUrl));
-                NightbreakSetupMenuHelper.sendLinkCommand(player, "&2&lLink this server: ");
-                player.spigot().sendMessage(
-                        SpigotMessage.simpleMessage("&2&lWiki / setup page: "),
-                        SpigotMessage.hoverLinkMessage("&a" + wikiUrl,
-                                "&7Click to open the setup documentation.",
-                                wikiUrl));
-                if (NightbreakSubcommands.isRegistered(null, spec, NightbreakSubcommands.RECOMMENDED_PLUGINS)) {
-                    player.spigot().sendMessage(
-                            SpigotMessage.commandHoverMessage("&2&lRecommended plugins: &a" + recommendedCommand,
-                                    "&7Click to see plugins that work well with " + spec.displayName() + ".",
-                                    recommendedCommand));
-                }
-                player.spigot().sendMessage(
-                        SpigotMessage.commandHoverMessage("&2&lPlugin catalog: &a/nightbreak plugins",
-                                "&7Click to browse MagmaGuy's plugins.",
-                                "/nightbreak plugins"));
-                if (NightbreakSubcommands.isRegistered(null, spec, NightbreakSubcommands.DOWNLOAD_ALL)) {
-                    player.spigot().sendMessage(
-                            SpigotMessage.commandHoverMessage((spec.hasContentPackages()
-                                            ? "&2&lUpdate plugin & content: &a/"
-                                            : "&2&lUpdate plugin: &a/") + spec.rootCommand() + " downloadall",
-                                    spec.hasContentPackages()
-                                            ? "&7Click to download a plugin update if available and install content."
-                                            : "&7Click to download a plugin update if available.",
-                                    "/" + spec.rootCommand() + " downloadall"));
-                }
-                Logger.sendSimpleMessage(player, NightbreakSetupMenuHelper.getSeparator());
+                if (!NightbreakSetup.openGuide(player, false))
+                    player.spigot().sendMessage(SpigotMessage.hoverLinkMessage("&bSetup documentation", "&7" + wikiUrl, wikiUrl));
             }
         };
     }
@@ -186,6 +145,10 @@ public final class NightbreakSetupControls {
             NightbreakPluginUpdater.CachedPluginUpdateCheck snapshot = NightbreakPluginUpdater.getCachedUpdateCheck(plugin, spec);
             NightbreakPluginUpdater.PluginUpdateCheck check = snapshot.check();
             if (check != null && check.updateAvailable()) {
+                if (!player.hasPermission(spec.adminPermission())) {
+                    Logger.sendSimpleMessage(player, "&eYou need permission to update " + spec.displayName() + ".");
+                    return;
+                }
                 NightbreakPluginUpdater.downloadPluginUpdateAsync(plugin, spec, player, null);
                 return;
             }
@@ -256,6 +219,7 @@ public final class NightbreakSetupControls {
 
         @Override
         public void onClick(Player player) {
+            if (!player.hasPermission(spec.adminPermission())) return;
             boolean newValue = !NightbreakPluginUpdater.isAutoDownloadPluginUpdatesEnabled(plugin);
             boolean saved = NightbreakPluginUpdater.setAutoDownloadPluginUpdatesEnabled(plugin, newValue);
             player.closeInventory();
@@ -263,19 +227,8 @@ public final class NightbreakSetupControls {
                 Logger.sendSimpleMessage(player, "&cCould not save the automatic update setting. Check the console for details.");
                 return;
             }
-            Logger.sendSimpleMessage(player, NightbreakSetupMenuHelper.getSeparator());
-            Logger.sendSimpleMessage(player, newValue
-                    ? "<g:#77dd77:#d4ff9d>Automatic updates enabled</g>&7 for &f" + spec.displayName() + "&7."
-                    : "<g:#ff8a8a:#ffd1d1>Automatic updates disabled</g>&7 for &f" + spec.displayName() + "&7.");
-            Logger.sendSimpleMessage(player, (spec.hasContentPackages()
-                    ? "&7This downloads plugin and content updates on startup. "
-                    : "&7This downloads plugin updates on startup. ")
-                    + switch (NightbreakPluginHotSwap.applyMode(plugin)) {
-                        case NightbreakPluginHotSwap.MODE_IMMEDIATELY -> "A downloaded plugin update is applied without a restart as soon as it downloads.";
-                        case NightbreakPluginHotSwap.MODE_WHEN_EMPTY -> "A downloaded plugin update is applied the next time no players are online.";
-                        default -> "Restart the server to use a downloaded plugin update.";
-                    });
-            Logger.sendSimpleMessage(player, NightbreakSetupMenuHelper.getSeparator());
+            Logger.sendSimpleMessage(player, "&6Nightbreak &8· &f" + spec.displayName()
+                    + (newValue ? " &aautomatic updates on." : " &7automatic updates off."));
         }
     }
 

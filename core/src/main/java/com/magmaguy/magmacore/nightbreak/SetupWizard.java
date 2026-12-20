@@ -71,7 +71,7 @@ final class SetupWizard implements Listener {
         String changelogs = plan.changelogsMuted || plan.changelogs.isEmpty() ? null : digest(plan.changelogs);
         boolean needsAttention = notices != null && !notices.equals(settings.getString(noticeKey));
         boolean unread = changelogs != null && !changelogs.equals(settings.getString(changelogKey));
-        if (needsAttention) prompt(player, "Server configuration needs attention", "Review", "/nightbreak");
+        if (needsAttention) prompt(player, "Server configuration needs attention", "Review", "/nightbreak attention");
         if (unread) prompt(player, "Changelogs", "Read", "/nightbreak changelogs",
                 "Never show again", "Turn off your changelog reminders for all plugins permanently", "/nightbreak changelogs off");
         if (needsAttention || unread) state.update(s -> {
@@ -102,6 +102,31 @@ final class SetupWizard implements Listener {
         player.spigot().sendMessage(line);
     }
 
+    boolean guide(Player player, List<String> request) {
+        if (writing != null && System.currentTimeMillis() < busyUntil) return false;
+        if ("explore".equals(request.getFirst()) && sessions.containsKey(player.getUniqueId())) return false;
+        forget(player);
+        var session = new Session(player, SetupPage.inventoryClient(player), plan(player));
+        sessions.put(player.getUniqueId(), session);
+        if (request.getFirst().equals("explore"))
+            session.admin.explore(request.subList(2, request.size()), request.get(1));
+        else if (request.get(2).equals("help")) new SetupGuide(session.admin, request.get(1)).help(0);
+        else session.admin.guide(request.get(1));
+        return true;
+    }
+
+    void review(Player player, String owner, String filter, Set<String> packs) {
+        if (writing != null && System.currentTimeMillis() < busyUntil) {
+            player.sendMessage("§eSetup is busy. Please try again shortly.");
+            return;
+        }
+        forget(player);
+        var view = plan(player);
+        var session = new Session(player, SetupPage.inventoryClient(player), view);
+        sessions.put(player.getUniqueId(), session);
+        new SetupDownloads(session, view, plugin).review(owner, filter, packs);
+    }
+
     void command(Player player, List<String> args) {
         String verb = args.isEmpty() ? "" : args.getFirst().toLowerCase(Locale.ROOT);
         if (verb.equals("act")) {
@@ -112,7 +137,8 @@ final class SetupWizard implements Listener {
         }
         var plan = plan(player);
         if (plan.pending.isEmpty() && plan.manage.isEmpty() && plan.changelogs.isEmpty() && plan.notices.isEmpty() && plan.content.isEmpty()
-                && !player.hasPermission("nightbreak.plugins")) {
+                && !player.hasPermission("nightbreak.plugins")
+                && !(verb.equals("notifications") && player.hasPermission("betterstructures.warn"))) {
             player.sendMessage("§cYou don't have permission to configure Nightbreak plugins.");
             return;
         }
@@ -137,8 +163,8 @@ final class SetupWizard implements Listener {
             else player.sendMessage("§7/nightbreak new [on|off|inventory]");
             return;
         }
-        if (!List.of("", "setup", "content", "updates", "new", "changelogs").contains(verb)) {
-            player.sendMessage("§7/nightbreak [setup|updates|new|changelogs|plugins]");
+        if (!List.of("", "setup", "content", "updates", "new", "changelogs", "settings", "attention", "notifications", "explore").contains(verb)) {
+            player.sendMessage("§7/nightbreak [setup|updates|new|changelogs|plugins|settings|attention|explore]");
             return;
         }
         if (writing != null && System.currentTimeMillis() < busyUntil) {
@@ -150,6 +176,10 @@ final class SetupWizard implements Listener {
         var session = new Session(player, inventory, plan);
         sessions.put(player.getUniqueId(), session);
         if (verb.isEmpty()) session.overview();
+        else if (verb.equals("settings")) session.admin.settings();
+        else if (verb.equals("notifications")) session.admin.notifications();
+        else if (verb.equals("attention")) session.admin.attention();
+        else if (verb.equals("explore")) session.admin.explore(List.of(), "");
         else if (verb.equals("content")) session.setup();
         else if (verb.equals("updates")) session.updates();
         else if (verb.equals("new")) session.newContent(0);
@@ -219,6 +249,7 @@ final class SetupWizard implements Listener {
         final Player player;
         final boolean inventory;
         final SetupPlan initial;
+        final SetupAdministration admin;
         final List<Step> steps = new ArrayList<>();
         final Set<String> selected = new LinkedHashSet<>();
         final List<String> installed = new ArrayList<>();
@@ -238,6 +269,7 @@ final class SetupWizard implements Listener {
             this.player = player;
             this.inventory = inventory;
             this.initial = initial;
+            this.admin = new SetupAdministration(this, plugin, state);
             language = initial.language;
             expires = System.currentTimeMillis() + TTL;
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -496,7 +528,8 @@ final class SetupWizard implements Listener {
         }
 
         boolean suggestionsAllowed(SetupPlan view) {
-            return view.pending.isEmpty() && view.notices.isEmpty() && view.updates.isEmpty()
+            return !state.read().getBoolean("muteSuggestions." + player.getUniqueId())
+                    && view.pending.isEmpty() && view.notices.isEmpty() && view.updates.isEmpty()
                     && (view.newContentMuted || view.releases.isEmpty())
                     && !view.pendingPlugins && !view.suggestions.isEmpty() && player.hasPermission("nightbreak.plugins");
         }
@@ -505,11 +538,9 @@ final class SetupWizard implements Listener {
             var next = new SetupPage("Server", "Nightbreak plugins", "", 1);
             if (!view.pending.isEmpty())
                 button(next, "setup", "§aFinish first-time setup", Material.WRITABLE_BOOK, "Resume setup", this::begin);
-            view.notices.forEach((label, peer) -> button(next, "notice" + next.actions.size(), "§e" + label,
-                    Material.REDSTONE_TORCH, "Review configuration", () -> {
-                        end("");
-                        peer.call(player, "notice", label);
-                    }));
+            if (!view.notices.isEmpty())
+                button(next, "attention", "§eNeeds attention (" + view.notices.size() + ")", Material.REDSTONE_TORCH,
+                        "Check configuration and see how to fix it", admin::attention);
             if (!view.manage.isEmpty()) {
                 int packs = view.missingCounts(player).values().stream().mapToInt(Integer::intValue).sum();
                 button(next, "setupPlugins", "Setup" + (packs > 0 ? " §b(" + missingLabel(packs) + ")" : ""),
@@ -529,6 +560,8 @@ final class SetupWizard implements Listener {
                 view.suggestions.keySet().stream().filter(missing::contains).findFirst().ifPresent(slug ->
                         button(next, "suggest", "§a" + view.benefit(slug), Material.EMERALD,
                                 "Free plugin · " + name(slug), () -> suggestion(slug)));
+            if (!view.manage.isEmpty() || !view.changelogs.isEmpty() || !view.pending.isEmpty())
+                button(next, "settings", "Settings", Material.COMPARATOR, "Server settings and your notifications", admin::settings);
             if (next.actions.isEmpty()) end("§aNightbreak setup is complete.");
             else show(next);
         }
@@ -541,6 +574,13 @@ final class SetupWizard implements Listener {
                 return;
             }
             var counts = view.missingCounts(player);
+            var downloads = new SetupDownloads(this, view, plugin);
+            if (SetupContent.linked() && counts.values().stream().anyMatch(count -> count > 0))
+                downloads.installs(null, null, () -> setupRows(view, counts, downloads));
+            else setupRows(view, counts, downloads);
+        }
+
+        void setupRows(SetupPlan view, Map<String, Integer> counts, SetupDownloads downloads) {
             boolean missing = counts.values().stream().anyMatch(count -> count > 0);
             boolean linked = SetupContent.linked();
             String body = missing ? "Numbers show missing packs, including locked ones." : "";
@@ -556,14 +596,14 @@ final class SetupWizard implements Listener {
                         () -> run(root + " setup"));
             });
             if (missing && linked) {
-                var account = NightbreakAccount.getInstance();
-                button(next, "install", "§aInstall all available", Material.EMERALD,
-                        "Install only missing packs you can access. Affected plugins will reload.",
-                        () -> new SetupInstallAll(plugin, this, account).start());
+                downloads.button(next, true, this::setup);
             } else if (missing && player.hasPermission("nightbreak.login")) {
                 button(next, "link", "§aLink account to install all", Material.EMERALD,
                         "Link for free to install all the packs you have access to.", this::account);
             }
+            if (!counts.isEmpty())
+                button(next, "explore", "Explore installed content", Material.COMPASS, "Find out how to use your packs",
+                        () -> admin.explore(List.of(), ""));
             if (!counts.isEmpty())
                 next.link("§bBrowse on Nightbreak", view.contentUrl(), "View pictures and previews for your plugins");
             button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
@@ -661,6 +701,11 @@ final class SetupWizard implements Listener {
         void updates() {
             actions.clear();
             var view = snapshot();
+            var downloads = new SetupDownloads(this, view, plugin);
+            downloads.updates(() -> updateRows(view, downloads));
+        }
+
+        void updateRows(SetupPlan view, SetupDownloads downloads) {
             int count = view.updateCount();
             boolean linked = SetupContent.linked();
             boolean jars = view.updates.values().stream().anyMatch(u -> u.permitted() && u.version() != null);
@@ -670,10 +715,7 @@ final class SetupWizard implements Listener {
             var next = new SetupPage("Updates", view.updates.isEmpty() ? "No updates available"
                     : "Available updates §7· §f" + view.updateLabel(), body, 1);
             if (count > 0 && linked) {
-                var account = NightbreakAccount.getInstance();
-                button(next, "updateAll", "§aUpdate all (" + count + (count == 1 ? " update)" : " updates)"),
-                        Material.EMERALD, "Update what you can access. Affected plugins may reload.",
-                        () -> new SetupUpdateAll(plugin, this, view, account).start());
+                downloads.button(next, false, this::updates);
             } else if (count > 0 && player.hasPermission("nightbreak.login")) {
                 button(next, "linkUpdates", "§aLink account to update all", Material.EMERALD,
                         (jars ? "Plugin updates require a subscription. " : "") + "Linking returns you here before anything downloads.", () -> {
@@ -683,7 +725,11 @@ final class SetupWizard implements Listener {
             }
             view.updates.forEach((slug, update) -> button(next, slug, "§e" + name(slug) + " §7· §f" + update.label(),
                     icon(slug), (update.version() == null ? "" : "Plugin " + update.version() + "\n")
-                            + "Open /" + view.manage.get(slug) + " setup", () -> run(view.manage.get(slug) + " setup")));
+                            + (update.packs() > 0 ? "Review pack updates" : "Review plugin update"), () -> {
+                        end("");
+                        if (!Boolean.TRUE.equals(update.owner().call(player, "reviewUpdates", Boolean.toString(update.packs() > 0))))
+                            player.performCommand(view.manage.get(slug) + " setup");
+                    }));
             button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
             show(next);
         }
@@ -769,6 +815,14 @@ final class SetupWizard implements Listener {
             });
         }
 
+        void downloadCatalog(Consumer<Map<String, SetupContent.Entry>> action) {
+            var cached = releases.downloads();
+            if (!cached.isEmpty()) action.accept(cached);
+            else CompletableFuture.supplyAsync(() -> SetupContent.catalog(true),
+                            task -> Bukkit.getScheduler().runTaskAsynchronously(plugin, task))
+                    .completeOnTimeout(null, 2, TimeUnit.SECONDS).thenAccept(entries -> sync(() -> action.accept(entries)));
+        }
+
         void catalog(boolean linked, Consumer<Map<String, SetupContent.Entry>> action) {
             Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
                 var catalog = SetupContent.catalog(linked);
@@ -785,7 +839,7 @@ final class SetupWizard implements Listener {
         return count + (count == 1 ? " pack missing" : " packs missing");
     }
 
-    private static Material icon(String slug) {
+    static Material icon(String slug) {
         return switch (slug) {
             case "elitemobs" -> Material.DIAMOND_SWORD;
             case "betterstructures" -> Material.BRICKS;

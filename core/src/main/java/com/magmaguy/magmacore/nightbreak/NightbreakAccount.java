@@ -421,20 +421,24 @@ public class NightbreakAccount {
      * @return AccessInfo containing access details, or null on error
      */
     public AccessInfo checkAccess(String slug) {
+        return checkAccess(slug, false);
+    }
+
+    AccessInfo checkAccess(String slug, boolean plugin) {
         if (!hasToken()) {
             Logger.warn("Cannot check access: No account token registered. Run /nightbreaklogin first.");
             return null;
         }
 
         try {
-            String url = baseUrl() + "/server/dlc/" + slug + "/access";
+            String url = baseUrl() + (plugin ? "/server/plugins/" : "/server/dlc/") + encodePathSegment(slug) + "/access";
             String response = httpGet(url, true);
 
             if (response == null) return null;
 
             return parseAccessInfo(response);
         } catch (Exception e) {
-            Logger.warn("Error checking access for DLC '" + slug + "': " + e.getMessage());
+            Logger.warn("Error checking access for '" + slug + "': " + e.getMessage());
             return null;
         }
     }

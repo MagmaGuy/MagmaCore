@@ -19,6 +19,11 @@ final class SetupReleases {
     private long nextCheck;
     private Set<String> lastOwners = Set.of();
     private Map<String, SetupContent.Entry> catalog = Map.of();
+    private Map<String, SetupContent.Entry> downloads = Map.of();
+
+    Map<String, SetupContent.Entry> downloads() {
+        return downloads;
+    }
 
     SetupReleases(JavaPlugin plugin, SetupWizard wizard, SetupState state) {
         this.plugin = plugin;
@@ -101,6 +106,7 @@ final class SetupReleases {
         }
         if (!changes.isEmpty()) state.update(s -> changes.forEach(s::set));
         boolean arrived = !catalog.keySet().containsAll(active.keySet());
+        downloads = Map.copyOf(entries);
         catalog = active;
         if (arrived) NightbreakSetup.refreshNotices();
     }

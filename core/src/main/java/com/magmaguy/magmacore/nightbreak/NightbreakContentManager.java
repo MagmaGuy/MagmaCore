@@ -286,7 +286,14 @@ public class NightbreakContentManager {
                 }
                 if (success) {
                     if (player != null && player.isOnline()) {
-                        player.sendMessage("§a[Nightbreak] Download complete! File saved to imports folder.");
+                        if (!NightbreakSetup.participating() || SetupPage.inventoryClient(player)) {
+                            player.sendMessage("§aNightbreak · Downloaded to imports."
+                                    + (NightbreakSetup.participating() ? " §7After import: §b/nb explore" : ""));
+                        } else {
+                            player.spigot().sendMessage(com.magmaguy.magmacore.util.SpigotMessage.commandHoverMessage(
+                                    "&aNightbreak · Downloaded to imports. &b[Explore after import]",
+                                    "&7Find out how to use your installed content", "/nightbreak explore"));
+                        }
                     }
                 } else if (player != null && player.isOnline()) {
                     player.sendMessage("§c[Nightbreak] Download failed. Please try again later.");

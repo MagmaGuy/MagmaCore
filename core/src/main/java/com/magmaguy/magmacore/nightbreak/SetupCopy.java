@@ -10,6 +10,11 @@ final class SetupCopy {
     static final Map<String, String> LANGUAGES = new LinkedHashMap<>();
     static final Map<String, Preset> STYLES = new LinkedHashMap<>();
 
+    static String shorten(String text, int limit) {
+        return text.codePointCount(0, text.length()) <= limit ? text
+                : text.substring(0, text.offsetByCodePoints(0, limit - 1)) + "…";
+    }
+
     record Preset(String label, Material icon, String detail) {}
 
     static {

@@ -221,6 +221,36 @@ public class SetupMenu {
         return category == null ? contentPackages : category.contentPackageList;
     }
 
+    private void reviewButton(List<? extends ContentPackage> visible) {
+        var ids = new LinkedHashSet<String>();
+        for (var pack : visible) {
+            if (pack.isComingSoon() || !(pack instanceof NightbreakManagedContent managed)) continue;
+            String id = managed.getNightbreakSlug();
+            if (id != null && !id.isBlank() && (managed.isInstalled() ? managed.isOutOfDate()
+                    : !managed.isDownloaded() && !managed.isOutOfDate())) ids.add(id);
+        }
+        String filter = categoryName() + " · " + status.label;
+        if (ids.isEmpty()) {
+            button(6, Material.GRAY_DYE, "&7No downloads here", this::reset,
+                    "&7No missing downloads or updates.", "&eClick to reset filters.");
+            return;
+        }
+        button(6, Material.EMERALD, "&aReview downloads (" + ids.size() + ")", () -> {
+            if (!permitted()) return;
+            rememberPosition();
+            player.closeInventory();
+            NightbreakSetup.reviewPacks(player, ids, filter);
+        }, "&7" + filter, "&7Includes all matching pages.", "&7Plugin updates are separate.");
+    }
+
+    public static void openUpdates(Player player, JavaPlugin plugin, String root, boolean packs) {
+        player.setMetadata(RETURN_TO, new FixedMetadataValue(plugin,
+                new Position(1, "", packs ? Status.UPDATES : Status.ALL, System.currentTimeMillis() + 5000)));
+        player.performCommand(root + " setup");
+        var menu = setupMenus.get(player.getOpenInventory().getTopInventory());
+        if (!packs && menu != null && menu.ownerPlugin == plugin) menu.show(Screen.SETTINGS);
+    }
+
     private void reset() {
         category = null;
         status = Status.ALL;
@@ -248,7 +278,10 @@ public class SetupMenu {
                     this::reset, "&7" + categoryName(), "&7" + status.label, "&eClick to reset filters.");
             button(5, Material.MAP, "&bBrowse on Nightbreak", this::browse,
                     "&7See " + spec.displayName() + " packs online.", "&7Click for a link in chat.");
-            if (bulk != null) control(6, bulk);
+            if (bulk != null && player.hasPermission(spec.adminPermission())) {
+                if (NightbreakSetup.participating()) reviewButton(visible);
+                else control(6, bulk);
+            }
             button(7, Material.COMPARATOR, "&e" + spec.displayName() + " settings", () -> show(Screen.SETTINGS),
                     "&7Updates, recommendations and help.");
             if (visible.isEmpty()) button(22, Material.BARRIER, "&7No matching packs", this::reset,

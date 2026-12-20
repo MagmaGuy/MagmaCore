@@ -15,6 +15,8 @@ final class SetupUpdateAll {
     private final JavaPlugin plugin;
     private final SetupWizard.Session session;
     private final SetupPlan view;
+    private final Set<String> selectedPacks;
+    private final Set<String> selectedPlugins;
     private final NightbreakAccount account;
     private final Player player;
     private final SetupImports imports;
@@ -40,7 +42,10 @@ final class SetupUpdateAll {
         }
     }
 
-    SetupUpdateAll(JavaPlugin plugin, SetupWizard.Session session, SetupPlan view, NightbreakAccount account) {
+    SetupUpdateAll(JavaPlugin plugin, SetupWizard.Session session, SetupPlan view, NightbreakAccount account,
+                   Set<String> selectedPacks, Set<String> selectedPlugins) {
+        this.selectedPacks = Set.copyOf(selectedPacks);
+        this.selectedPlugins = Set.copyOf(selectedPlugins);
         this.plugin = plugin;
         this.session = session;
         this.view = view;
@@ -65,7 +70,7 @@ final class SetupUpdateAll {
             return;
         }
         player.sendMessage("§6Nightbreak §8· §7Checking access and downloading updates…");
-        if (view.updates.values().stream().noneMatch(u -> u.permitted() && u.packs() > 0)) {
+        if (selectedPacks.isEmpty()) {
             prepare(Map.of());
             return;
         }
@@ -78,6 +83,7 @@ final class SetupUpdateAll {
         for (var update : view.updates.values()) {
             if (!update.permitted()) continue;
             update.installed().forEach((slug, installed) -> {
+                if (!selectedPacks.contains(slug)) return;
                 var info = catalog.get(slug);
                 if (info == null || !update.owner().slug().equals(info.owner())
                         || info.version() < 0 || info.version() <= installed || info.fileName().isBlank()) {
@@ -88,7 +94,7 @@ final class SetupUpdateAll {
             });
         }
         for (var update : view.updates.values()) {
-            if (update.permitted() && update.version() != null)
+            if (update.permitted() && update.version() != null && selectedPlugins.contains(update.owner().slug()))
                 queue.add(new Jar(update.owner(), update.version()));
         }
         advance();

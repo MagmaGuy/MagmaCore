@@ -13,6 +13,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 public class CommandManager implements CommandExecutor, TabCompleter {
     @Getter
@@ -208,6 +210,21 @@ public class CommandManager implements CommandExecutor, TabCompleter {
         }
 
         return completions;
+    }
+
+    /** Page data only. Never pass shaded command objects to the shared menu presenter. */
+    public static Map<String, String> helpFor(Player player) {
+        var entries = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
+        for (CommandManager manager : commandManagers) {
+            for (var command : manager.commands) {
+                String usage = command.getUsage();
+                if (usage == null || usage.isBlank() || !manager.canSuggest(player, command)) continue;
+                String description = command.getDescription();
+                if (description != null && description.startsWith("Internal ")) continue;
+                entries.putIfAbsent(usage, description == null ? "" : description);
+            }
+        }
+        return entries;
     }
 
     private boolean canSuggest(CommandSender sender, AdvancedCommand command) {

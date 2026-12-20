@@ -21,6 +21,7 @@ final class SetupInstallAll {
     private final NightbreakAccount account;
     private final Player player;
     private final Set<String> selected;
+    private final boolean releasesOnly;
 
     private record Pack(String slug, Peer peer, SetupContent.Entry entry) {}
 
@@ -29,6 +30,12 @@ final class SetupInstallAll {
     }
 
     SetupInstallAll(JavaPlugin plugin, SetupWizard.Session session, NightbreakAccount account, Set<String> selected) {
+        this(plugin, session, account, selected, true);
+    }
+
+    SetupInstallAll(JavaPlugin plugin, SetupWizard.Session session, NightbreakAccount account,
+                    Set<String> selected, boolean releasesOnly) {
+        this.releasesOnly = releasesOnly;
         this.plugin = plugin;
         this.session = session;
         this.account = account;
@@ -41,7 +48,7 @@ final class SetupInstallAll {
         var candidates = plan.packs(player, catalog);
         if (selected != null) {
             candidates.keySet().retainAll(selected);
-            candidates.keySet().retainAll(plan.installableReleases);
+            if (releasesOnly) candidates.keySet().retainAll(plan.installableReleases);
         }
         return candidates;
     }
@@ -77,7 +84,7 @@ final class SetupInstallAll {
 
     void start() {
         if (!valid() || !session.reserve()) return;
-        player.sendMessage(selected == null ? "§6Nightbreak §8· §7Checking which missing packs you can install…"
+        player.sendMessage(selected == null || !releasesOnly ? "§6Nightbreak §8· §7Checking which missing packs you can install…"
                 : "§6Nightbreak §8· §7Checking which new packs you can install…");
         session.catalog(true, catalog -> {
             if (!valid()) return;
@@ -87,7 +94,7 @@ final class SetupInstallAll {
             }
             var candidates = candidates(catalog);
             if (selected != null && !selected.equals(candidates.keySet())) {
-                session.end("§eThe selection changed. Review /nb new.");
+                session.end("§eThe selection changed. Reopen the menu to review it.");
                 return;
             }
             accessible(plugin, account, candidates.keySet()).whenComplete((allowed, failure) ->
@@ -98,7 +105,7 @@ final class SetupInstallAll {
                             return;
                         }
                         if (!candidates.equals(candidates(catalog))) {
-                            session.end("§eThe selection changed. Review " + (selected == null ? "/nb setup." : "/nb new."));
+                            session.end("§eThe selection changed. Review " + (selected == null || !releasesOnly ? "/nb setup." : "/nb new."));
                             return;
                         }
                         if (allowed.isEmpty()) {

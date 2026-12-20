@@ -83,6 +83,7 @@ final class SetupImports {
 
     private void reportInstalls() {
         int installed = 0;
+        var activeOwners = new ArrayList<String>();
         var check = new ArrayList<String>();
         var peers = NightbreakSetup.peers();
         for (var entry : files.entrySet()) {
@@ -90,6 +91,7 @@ final class SetupImports {
             int expected = entry.getValue().size();
             int found = peer != null && peer.call(player, "installed") instanceof Collection<?> active
                     ? (int) entry.getValue().keySet().stream().filter(active::contains).count() : 0;
+            if (found > 0) activeOwners.add(entry.getKey());
             installed += found;
             if (found != expected) check.add(name(entry.getKey()));
         }
@@ -97,6 +99,12 @@ final class SetupImports {
                 : "§e" + installed + "/" + total + " packs active."
                 + (check.isEmpty() ? "" : " Check imports for " + String.join(", ", check) + ".")
                 + " Review /nightbreak setup.";
-        player.sendMessage("§6Nightbreak §8· " + outcome);
+        // Never interrupt an inventory the admin opened while the downloads were running.
+        boolean idle = switch (player.getOpenInventory().getType()) {
+            case CRAFTING, CREATIVE -> true;
+            default -> false;
+        };
+        if (idle && !activeOwners.isEmpty() && NightbreakSetup.explore(player, activeOwners, outcome)) return;
+        player.sendMessage("§6Nightbreak §8· " + outcome + (activeOwners.isEmpty() ? "" : " §b/nb explore"));
     }
 }

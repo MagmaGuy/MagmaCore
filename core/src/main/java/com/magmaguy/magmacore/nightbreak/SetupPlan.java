@@ -11,8 +11,11 @@ import static com.magmaguy.magmacore.nightbreak.NightbreakSetup.Peer;
 /** A permission-filtered snapshot. Source plugins suggest targets, never other suggestions recursively. */
 final class SetupPlan {
     final List<Peer> pending = new ArrayList<>();
+    final Map<Peer, String> configurableLanguages = new LinkedHashMap<>();
+    final List<Peer> administrators = new ArrayList<>();
     final List<Peer> languages = new ArrayList<>();
     final List<Peer> content = new ArrayList<>();
+    final Map<String, String> apiSlugs = new LinkedHashMap<>();
     final Map<String, String> manage = new LinkedHashMap<>();
     final Map<String, Peer> notices = new LinkedHashMap<>();
     final Map<String, String> changelogs = new LinkedHashMap<>();
@@ -69,6 +72,9 @@ final class SetupPlan {
                 stamp.append("+").append(view.get("language"));
             }
             if (view.containsKey("manage")) manage.put(slug, view.get("manage"));
+            if (view.containsKey("currentLanguage")) configurableLanguages.put(peer, view.get("currentLanguage"));
+            if (view.containsKey("settings")) administrators.add(peer);
+            if (view.containsKey("apiSlug")) apiSlugs.put(slug, view.get("apiSlug"));
             if (view.containsKey("content")) content.add(peer);
             view.forEach((key, label) -> {
                 if (key.startsWith("notice.")) notices.put(label, peer);
@@ -97,6 +103,9 @@ final class SetupPlan {
         if (!catalog.isEmpty()) SetupReleases.collect(this, player, state, catalog);
         var installed = state.getConfigurationSection("installed");
         pendingPlugins = installed != null && !installed.getKeys(false).isEmpty();
+        if (installed != null && installed.contains("betterstructures") && player.hasPermission("nightbreak.install")
+                && FirstInstall.needsWorldEdit("betterstructures") && !administrators.isEmpty())
+            notices.put("Get WorldEdit", administrators.getFirst());
         account = !content.isEmpty() && player.hasPermission("nightbreak.login")
                 && !SetupContent.linked() && !state.getBoolean("accountOffered");
         revision = stamp.append(language).append(suggestions).append(account).toString();

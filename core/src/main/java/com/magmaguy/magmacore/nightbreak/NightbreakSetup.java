@@ -33,9 +33,44 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
     private final String slug;
     private final String generation = UUID.randomUUID().toString();
     private final SetupWizard wizard;
-    private record Notice(Predicate<Player> applies, Consumer<Player> details) {}
+    private record Notice(String impact, String action, Predicate<Player> applies, Consumer<Player> details,
+                          Consumer<Player> dismiss) {}
+    private final Map<UUID, Boolean> structureAlerts = new HashMap<>();
+
+    public static void toggleStructureAlerts(Player player) {
+        if (local == null || !local.slug.equals("betterstructures")) return;
+        boolean mute = structureAlerts(player);
+        new SetupState(local.plugin).update(s -> s.set("muteStructures." + player.getUniqueId(), mute ? true : null));
+        local.structureAlerts.remove(player.getUniqueId());
+        player.sendMessage(mute ? "§7Your structure alerts are off. §f/nb notifications" : "§aYour structure alerts are on.");
+    }
+
+    public static boolean structureAlerts(Player player) {
+        return local == null || local.structureAlerts.computeIfAbsent(player.getUniqueId(), id ->
+                !new SetupState(local.plugin).read().getBoolean("muteStructures." + id));
+    }
     private final Map<String, Notice> notices = new LinkedHashMap<>();
     private NightbreakPluginSpec spec;
+    private final Map<String, Supplier<List<String>>> browsers = new HashMap<>();
+
+    public static void browser(String id, Supplier<List<String>> values) {
+        local.browsers.put(id, values);
+    }
+
+    /** Root commands already enforce their own permission. Only send the local plugin's id. */
+    public static boolean openGuide(CommandSender sender, boolean help) {
+        if (!(sender instanceof Player player) || local == null || !local.ready()) return false;
+        var peers = peers();
+        return !peers.isEmpty() && Boolean.TRUE.equals(peers.getFirst().call(player, "guide", local.slug,
+                help ? "help" : "home"));
+    }
+
+    static boolean explore(Player player, Collection<String> owners, String summary) {
+        var request = new ArrayList<>(List.of("explore", summary));
+        request.addAll(owners);
+        var peers = peers();
+        return !peers.isEmpty() && Boolean.TRUE.equals(peers.getFirst().service.apply(player, request));
+    }
     private BooleanSupplier done = () -> true;
     private Consumer<String> finish;
     private Supplier<String> language;
@@ -56,6 +91,10 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         if (!NightbreakPluginInstaller.released(slug)) return;
         stop(plugin);
         local = new NightbreakSetup(plugin, slug);
+        notice("Reconnect Nightbreak", "Your saved login is no longer valid. Reconnect to restore downloads.",
+                "Link account", player -> player.hasPermission("nightbreak.login")
+                        && NightbreakAccount.hasToken() && NightbreakAccount.getLastAuthFailureStatus() == 401,
+                player -> link(player, plugin, SetupPage.inventoryClient(player), "settings"));
         Bukkit.getServicesManager().register(NightbreakSetup.class, local, plugin, ServicePriority.Normal);
         Bukkit.getPluginManager().registerEvents(local, plugin);
         Bukkit.getPluginManager().registerEvents(local.wizard, plugin);
@@ -70,12 +109,25 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
     }
 
     public static void notice(String label, Predicate<Player> applies, Consumer<Player> details) {
-        local.notices.put(label, new Notice(applies, details));
+        notice(label, "", "Review configuration", applies, details);
+    }
+
+    public static void notice(String label, String impact, String action, Predicate<Player> applies, Consumer<Player> details) {
+        notice(label, impact, action, applies, details, null);
+    }
+
+    public static void notice(String label, String impact, String action, Predicate<Player> applies,
+                              Consumer<Player> details, Consumer<Player> dismiss) {
+        local.notices.put(label, new Notice(impact, action, applies, details, dismiss));
     }
 
     public static void refreshNotices() {
         var peers = peers();
         if (!peers.isEmpty()) peers.getFirst().call(null, "refresh");
+    }
+
+    public static boolean inventoryClient(Player player) {
+        return SetupPage.inventoryClient(player);
     }
 
     public static boolean participating() {
@@ -199,7 +251,15 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
             player.removeMetadata(LINK, owner);
             if (!player.hasPermission("nightbreak.login")) return false;
             player.sendMessage("§aNightbreak account linked. §7Disconnect with /nightbreaklogout.");
-            String page = switch (marker.asString().split(" ")[0]) {
+            String target = marker.asString().split(" ")[0];
+            if (target.startsWith("plugin-")) {
+                for (Peer peer : peers()) if (target.equals("plugin-" + peer.slug())) {
+                    String root = peer.view(player).get("manage");
+                    if (root != null) return player.performCommand(root + " setup");
+                }
+            }
+            String page = switch (target) {
+                case "settings" -> "settings";
                 case "updates" -> "updates";
                 case "new" -> "new";
                 default -> "content";
@@ -209,6 +269,14 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
             return true;
         }
         return false;
+    }
+
+    public static void reviewPacks(Player player, Collection<String> packs, String filter) {
+        if (local == null || !player.hasPermission(local.spec.adminPermission())) return;
+        var request = new ArrayList<>(List.of("review", local.slug, filter));
+        request.addAll(packs);
+        var peers = peers();
+        if (!peers.isEmpty()) peers.getFirst().service.apply(player, request);
     }
 
     public static void open(Player player) {
@@ -252,6 +320,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         }
         if (player.hasPermission(spec.adminPermission()) || player.hasPermission(spec.setupPermission())) {
             view.put("manage", spec.rootCommand());
+            view.put("apiSlug", spec.pluginSlug());
             var check = NightbreakPluginUpdater.getCachedUpdateCheck(plugin, spec).check();
             if (check != null && check.updateAvailable()) view.put("version", String.valueOf(check.remoteVersion()));
             if (player.hasPermission(spec.adminPermission())) view.put("batch", "true");
@@ -261,6 +330,9 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
                 updates.forEach((key, pack) -> view.put("pack." + key, Integer.toString(pack.getLocalVersion())));
             }
         }
+        if (player.hasPermission(spec.adminPermission())) view.put("settings", slug);
+        if (language != null && player.hasPermission(languagePermission))
+            view.put("currentLanguage", language.get());
         if (spec.hasContentPackages() && player.hasPermission(spec.adminPermission())) view.put("content", slug);
         if (view.containsKey("pending") || view.containsKey("manage")) {
             for (var recommendation : NightbreakPluginCatalog.recommendationsFor(slug)) {
@@ -287,10 +359,50 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
                 wizard.command(player, request.subList(1, request.size()));
                 yield null;
             }
+            case "guide", "explore" -> wizard.guide(player, request);
+            case "help" -> com.magmaguy.magmacore.command.CommandManager.helpFor(player);
+            case "browse" -> {
+                var values = browsers.get(request.get(1));
+                yield values != null && player.hasPermission(spec.adminPermission()) ? values.get() : List.of();
+            }
+            case "reviewUpdates" -> {
+                if (!player.hasPermission(spec.adminPermission()) && !player.hasPermission(spec.setupPermission())) yield false;
+                com.magmaguy.magmacore.menus.SetupMenu.openUpdates(player, plugin, spec.rootCommand(), Boolean.parseBoolean(request.get(1)));
+                yield true;
+            }
+            case "review" -> {
+                wizard.review(player, request.get(1), request.get(2), Set.copyOf(request.subList(3, request.size())));
+                yield null;
+            }
             case "view" -> snapshot(player);
             case "refresh" -> {
                 for (Player online : Bukkit.getOnlinePlayers()) schedule(online, 60);
                 yield null;
+            }
+            case "noticeInfo" -> {
+                var notice = notices.get(request.get(1));
+                yield notice != null && notice.applies.test(player) ? List.of(notice.impact, notice.action, notice.dismiss != null) : null;
+            }
+            case "dismissNotice" -> {
+                var notice = notices.get(request.get(1));
+                if (notice != null && notice.dismiss != null && notice.applies.test(player)) notice.dismiss.accept(player);
+                yield null;
+            }
+            case "preferencesChanged" -> {
+                structureAlerts.remove(player.getUniqueId());
+                yield true;
+            }
+            case "automatic" -> player.hasPermission(spec.adminPermission())
+                    ? NightbreakPluginUpdater.isAutoDownloadPluginUpdatesEnabled(plugin) : null;
+            case "setAutomatic" -> player.hasPermission(spec.adminPermission())
+                    && NightbreakPluginUpdater.setAutoDownloadPluginUpdatesEnabled(plugin, Boolean.parseBoolean(request.get(1)));
+            case "prepareLanguage", "saveLanguage" -> {
+                String choice = request.get(1);
+                boolean allowed = language != null && player.hasPermission(languagePermission)
+                        && (TranslationLanguages.ENGLISH.equals(choice) || TranslationLanguages.OFFICIAL.contains(choice));
+                if (request.getFirst().equals("saveLanguage")) yield allowed && save.test(choice);
+                yield allowed && !TranslationLanguages.ENGLISH.equals(choice)
+                        ? prepare.apply(choice) : CompletableFuture.completedFuture(allowed);
             }
             case "notice" -> {
                 var notice = notices.get(request.get(1));
@@ -361,6 +473,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         event.getPlayer().removeMetadata(INVITED, plugin);
         event.getPlayer().removeMetadata(UPDATES_SHOWN, plugin);
         event.getPlayer().removeMetadata(LINK, plugin);
+        structureAlerts.remove(event.getPlayer().getUniqueId());
         wizard.forget(event.getPlayer());
     }
 
