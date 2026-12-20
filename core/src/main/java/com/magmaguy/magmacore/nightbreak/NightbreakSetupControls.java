@@ -39,7 +39,7 @@ public final class NightbreakSetupControls {
 
     public static void openPluginSetupShell(JavaPlugin plugin, Player player, NightbreakPluginSpec spec) {
         SetupMenuBuilder builder = new SetupMenuBuilder(plugin, player)
-                .title(spec.displayName() + " setup")
+                .title(spec.displayName())
                 .infoButton(setupInfoButton(spec))
                 .packages(List.of());
         prependStandardControls(builder, plugin, spec).open();

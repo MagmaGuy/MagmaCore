@@ -86,12 +86,23 @@ final class SetupPlan {
     String benefit(String slug) {
         return switch (slug) {
             case "freeminecraftmodels" -> suggestions.get(slug).contains("EliteMobs")
-                    ? "Free 3D models and the mage class" : "Free 3D models";
-            case "resourcepackmanager" -> "Automatic pack merging & delivery";
-            case "betterstructures" -> "Elite boss shrines (free content pack)";
+                    ? "Free 3D models & mage class" : "Free 3D models";
+            case "resourcepackmanager" -> "Automatic resource packs";
+            case "betterstructures" -> "Elite boss shrines (free pack)";
             case "elitemobs" -> "Elite bosses, dungeons and loot";
             default -> String.join(", ", suggestions.get(slug));
         };
+    }
+
+    // Count the plugins' released packs without consulting the account or making a web request.
+    // Only the install path intersects these with the catalog and checks entitlements.
+    Map<String, Integer> missingCounts(Player player) {
+        var counts = new LinkedHashMap<String, Integer>();
+        for (Peer peer : content) {
+            if (peer.call(player, "missing") instanceof Set<?> slugs)
+                counts.put(peer.slug(), slugs.size());
+        }
+        return counts;
     }
 
     Map<String, Peer> packs(Player player, Map<String, SetupContent.Entry> catalog) {

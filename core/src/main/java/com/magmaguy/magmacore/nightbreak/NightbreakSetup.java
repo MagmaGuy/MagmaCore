@@ -168,6 +168,10 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
 
     private static final String LINK = PROTOCOL + ".link";
 
+    static void linkFromMenu(Player player) {
+        link(player, local.plugin, SetupPage.inventoryClient(player));
+    }
+
     static void link(Player player, JavaPlugin presenter, boolean inventory) {
         if (!player.hasPermission("nightbreak.login")) return;
         // The command owner also handles confirmation, even when it is a different shaded copy.

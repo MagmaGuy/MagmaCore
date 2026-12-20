@@ -162,7 +162,7 @@ public class NightbreakContentManager {
             return;
         }
 
-        // A library selection is only a preview. Recheck the linked account before each download.
+        // Bulk access checks are a snapshot. Recheck the linked account before each download.
         var selectedAccount = NightbreakAccount.getInstance();
         if (installAllowed != null) accessCache.remove(slug);
         checkAccessAsync(ownerPlugin, slug, operationCurrent, accessInfo -> {

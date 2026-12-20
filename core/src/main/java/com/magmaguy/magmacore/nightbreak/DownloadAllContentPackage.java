@@ -39,10 +39,11 @@ public class DownloadAllContentPackage<T extends NightbreakManagedContent> exten
         List<String> lore;
 
         if (!NightbreakAccount.hasToken()) {
-            iconModel = NightbreakSetupIcons.MODEL_RED_CROSS;
-            baseMaterial = Material.RED_STAINED_GLASS_PANE;
-            displayName = "&cDownload Everything";
-            lore = List.of("&7No account token linked.", "&7Click for setup instructions.");
+            iconModel = null;
+            baseMaterial = Material.EMERALD;
+            displayName = "&aLink account to install all";
+            lore = List.of("&7Link your free Nightbreak account.",
+                    "&7Then install all available packs", "&7from the shared setup menu.");
         } else if (NightbreakAccount.hasAuthFailure()) {
             iconModel = NightbreakSetupIcons.MODEL_RED_CROSS;
             baseMaterial = Material.RED_STAINED_GLASS_PANE;
@@ -59,7 +60,7 @@ public class DownloadAllContentPackage<T extends NightbreakManagedContent> exten
         }
 
         ItemStack itemStack = ItemStackGenerator.generateItemStack(baseMaterial, displayName, lore);
-        NightbreakSetupIcons.applyItemModel(itemStack, iconModel);
+        if (iconModel != null) NightbreakSetupIcons.applyItemModel(itemStack, iconModel);
         return itemStack;
     }
 
@@ -67,7 +68,9 @@ public class DownloadAllContentPackage<T extends NightbreakManagedContent> exten
     public void onClick(Player player) {
         player.closeInventory();
         if (!NightbreakAccount.hasToken()) {
-            NightbreakSetupMenuHelper.sendNoTokenPrompt(player, pluginName, contentUrl);
+            if (player.hasPermission("nightbreak.login") && NightbreakSetup.participating())
+                NightbreakSetup.linkFromMenu(player);
+            else NightbreakSetupMenuHelper.sendNoTokenPrompt(player, pluginName, contentUrl);
             return;
         }
         if (NightbreakAccount.hasAuthFailure()) {

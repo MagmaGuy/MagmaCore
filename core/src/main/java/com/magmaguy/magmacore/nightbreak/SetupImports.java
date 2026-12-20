@@ -90,7 +90,7 @@ final class SetupImports {
         String outcome = installed == total ? "§aInstalled " + total + (total == 1 ? " pack." : " packs.")
                 : "§e" + installed + "/" + total + " packs active."
                 + (check.isEmpty() ? "" : " Check imports for " + String.join(", ", check) + ".")
-                + " Review /nightbreak content.";
+                + " Review /nightbreak setup.";
         player.sendMessage("§6Nightbreak §8· " + outcome);
     }
 }

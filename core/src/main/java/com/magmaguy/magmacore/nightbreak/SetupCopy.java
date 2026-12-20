@@ -35,20 +35,20 @@ final class SetupCopy {
         LANGUAGES.put("korean", "한국어");
 
         STYLES.put("defaults", new Preset("§aRecommended defaults", Material.DIAMOND_SWORD,
-                "Natural elite spawns, events, skills and EliteMobs loot."));
+                "Natural elite spawns, events, skills and loot."));
         STYLES.put("content", new Preset("§bContent only", Material.CHEST,
-                "Keep skills and loot. No natural elite spawns or events."));
+                "Skills and loot. No natural elite spawns or events."));
         STYLES.put("minimal", new Preset("§6No progression", Material.MAP,
-                "Play dungeons and shrines without skills or EliteMobs loot.\nNo natural elite spawns or events."));
+                "Dungeons and shrines. No skills or EliteMobs loot.\nNo natural elite spawns or events."));
     }
 
     static String styles() {
-        return STYLES.values().stream().map(p -> p.label + "\n§f" + p.detail).collect(Collectors.joining("\n\n"));
+        return STYLES.values().stream().map(p -> p.label + "\n§f" + p.detail).collect(Collectors.joining("\n"));
     }
 
     static String invitation(int count, String summary, boolean worldEdit) {
         String packs = count + " free pack" + (count == 1 ? "" : "s");
-        String text = count < 0 ? "I couldn't check the catalog. Try /nightbreak content later."
+        String text = count < 0 ? "I couldn't check the catalog. Try /nightbreak setup later."
                 : count == 0 ? "There are no missing free packs for your plugins."
                 : "I figure it takes about 7 minutes to manually install a pack.\n"
                         + (count > 1 ? "For §b" + packs + "§f, that's " + estimate(count * 7) + ".\n" : "")

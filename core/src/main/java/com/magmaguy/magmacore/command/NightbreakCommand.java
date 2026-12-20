@@ -15,7 +15,7 @@ public class NightbreakCommand extends AdvancedCommand {
     public NightbreakCommand(JavaPlugin plugin) {
         super(new ArrayList<>());
         this.plugin = plugin;
-        setUsage("/nightbreak [setup [inventory]|content|plugins]");
+        setUsage("/nightbreak [setup [inventory]|plugins]");
         setDescription("Manage server setup, content and plugins.");
         setSenderType(SenderType.ANY);
     }
@@ -43,7 +43,7 @@ public class NightbreakCommand extends AdvancedCommand {
 
     @Override
     public List<String> onTabComplete(String[] args) {
-        if (args.length == 1) return List.of("setup", "content", "plugins").stream()
+        if (args.length == 1) return List.of("setup", "plugins").stream()
                 .filter(name -> name.startsWith(args[0].toLowerCase(java.util.Locale.ROOT))).toList();
         if (args.length == 2 && args[0].equalsIgnoreCase("setup")) return List.of("inventory");
         return List.of();

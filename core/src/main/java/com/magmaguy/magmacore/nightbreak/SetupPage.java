@@ -28,7 +28,6 @@ final class SetupPage implements InventoryHolder {
     final List<Button> actions = new ArrayList<>();
     final List<Choice> choices = new ArrayList<>();
     final Map<Integer, String> slots = new HashMap<>();
-    private final Map<String, Integer> positions = new HashMap<>();
     private final String title;
     private final String heading;
     private final String body;
@@ -46,14 +45,8 @@ final class SetupPage implements InventoryHolder {
         actions.add(new Button(id, label, detail, icon, null));
     }
 
-    void position(String id, int slot) {
-        positions.put(id, slot);
-    }
-
-    String link(String label, String url, String detail) {
-        String id = "url" + actions.size();
-        actions.add(new Button(id, label, detail, Material.MAP, url));
-        return id;
+    void link(String label, String url, String detail) {
+        actions.add(new Button("url" + actions.size(), label, detail, Material.MAP, url));
     }
 
     static boolean inventoryClient(Player player) {
@@ -90,12 +83,14 @@ final class SetupPage implements InventoryHolder {
     void dialog(Player player) {
         var dialog = new MultiActionDialogBuilder().title("§6§lNightbreak  §7|  §f" + title)
                 .canCloseWithEscape(true).pause(false).columns(columns);
-        dialog.addBody(PlainMessageBody.of("§e" + heading + (body.isBlank() ? "" : "\n\n§f" + body)).width(350));
+        // The client centers the entire dialog using its widest row, including the body.
+        // Keep it within the 320 GUI pixels available at Minecraft's largest automatic scale.
+        dialog.addBody(PlainMessageBody.of("§e" + heading + (body.isBlank() ? "" : "\n\n§f" + body)).width(276));
         StringBuilder bits = new StringBuilder();
         for (int i = 0; i < choices.size(); i++) {
             Choice choice = choices.get(i);
             String key = "p" + i;
-            dialog.addInput(BooleanInput.of(key, "§b" + choice.name + "  §8•  §f" + choice.benefit)
+            dialog.addInput(BooleanInput.of(key, "§b" + choice.name + " §8• §f" + choice.benefit)
                     .initial(choice.selected).onTrue("1").onFalse("0"));
             bits.append("$(").append(key).append(")");
         }
@@ -105,13 +100,13 @@ final class SetupPage implements InventoryHolder {
                     : bits.isEmpty() ? new RunCommandAction(command)
                     : new DynamicRunCommandAction(command + " " + bits);
             int width = switch (columns) {
-                case 4 -> 94;
-                case 3 -> 122;
-                case 2 -> 158;
+                case 3 -> 96;
+                case 2 -> 136;
                 default -> 220;
             };
             var control = ActionButton.of(button.label, action).width(width);
-            if (columns != 4 && !button.detail.isBlank() && !body.contains(button.detail)) control.tooltip(button.detail);
+            if (!SetupCopy.LANGUAGES.containsKey(button.id) && !button.detail.isBlank() && !body.contains(button.detail))
+                control.tooltip(button.detail);
             if (button.id.equals("back")) dialog.exitAction(control);
             else dialog.addAction(control);
         }
@@ -147,9 +142,9 @@ final class SetupPage implements InventoryHolder {
             int i = buttons.indexOf(button);
             int slot = i < 0 ? 45 : buttons.size() > 4 ? 10 + i / 7 * 9 + i % 7
                     : centered(i, buttons.size(), size > 0 ? 4 : 3);
-            slot = positions.getOrDefault(button.id, slot);
             slots.put(slot, button.id);
-            inventory.setItem(slot, columns == 4 ? languageItem(button) : item(button.icon, button.label, button.detail));
+            inventory.setItem(slot, SetupCopy.LANGUAGES.containsKey(button.id) ? languageItem(button)
+                    : item(button.icon, button.label, button.detail));
         }
     }
 
