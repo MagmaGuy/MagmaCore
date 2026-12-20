@@ -1,6 +1,7 @@
 package com.magmaguy.magmacore.command;
 
 import com.magmaguy.magmacore.nightbreak.NightbreakCatalogMenu;
+import com.magmaguy.magmacore.nightbreak.NightbreakSetup;
 import com.magmaguy.magmacore.util.Logger;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -14,17 +15,21 @@ public class NightbreakCommand extends AdvancedCommand {
     public NightbreakCommand(JavaPlugin plugin) {
         super(new ArrayList<>());
         this.plugin = plugin;
-        setUsage("/nightbreak plugins");
-        setDescription("Shows the available plugin catalog.");
+        setUsage("/nightbreak [setup [inventory]|content|plugins]");
+        setDescription("Manage server setup, content and plugins.");
         setSenderType(SenderType.ANY);
-        setPermission("nightbreak.plugins");
     }
 
     @Override
     public void execute(CommandData commandData) {
         String[] args = commandData.getArgs();
         if (args.length == 0 || !"plugins".equalsIgnoreCase(args[0])) {
-            Logger.sendMessage(commandData.getCommandSender(), "&eUsage: /nightbreak plugins");
+            if (commandData.getCommandSender() instanceof Player player) NightbreakSetup.command(player, args);
+            else Logger.sendMessage(commandData.getCommandSender(), "&eUsage: /nightbreak plugins");
+            return;
+        }
+        if (!commandData.getCommandSender().hasPermission("nightbreak.plugins")) {
+            Logger.sendMessage(commandData.getCommandSender(), "&cYou need nightbreak.plugins to browse plugins.");
             return;
         }
 
@@ -38,9 +43,9 @@ public class NightbreakCommand extends AdvancedCommand {
 
     @Override
     public List<String> onTabComplete(String[] args) {
-        if (args.length == 1 && "plugins".startsWith(args[0].toLowerCase())) {
-            return List.of("plugins");
-        }
+        if (args.length == 1) return List.of("setup", "content", "plugins").stream()
+                .filter(name -> name.startsWith(args[0].toLowerCase(java.util.Locale.ROOT))).toList();
+        if (args.length == 2 && args[0].equalsIgnoreCase("setup")) return List.of("inventory");
         return List.of();
     }
 }

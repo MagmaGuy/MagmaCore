@@ -566,7 +566,7 @@ public class NightbreakAccount {
 
         try {
             String url = baseUrl() + "/server/plugins/" + encodePathSegment(slug) + "/download";
-            return httpDownloadWithProgressResult(url, destinationFile, progressCallback, operationCurrent);
+            return httpDownloadWithProgressResult(url, destinationFile, progressCallback, operationCurrent, token);
         } catch (Exception e) {
             Logger.warn("Error downloading plugin update '" + slug + "': " + e.getMessage());
             return new PluginDownloadResult(false, 0, "DOWNLOAD_ERROR",
@@ -696,6 +696,10 @@ public class NightbreakAccount {
 
     private static String encodePathSegment(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    static String publicContent() {
+        return httpGetPublic(baseUrl() + "/api/dlc", false);
     }
 
     private static String httpGetPublic(String urlString, boolean logFailures) {
@@ -940,14 +944,22 @@ public class NightbreakAccount {
         }
     }
 
-    private PluginDownloadResult httpDownloadWithProgressResult(String urlString, File destinationFile,
+    static boolean downloadFirstInstall(String slug, File destination, java.util.function.BooleanSupplier current) {
+        if (!NightbreakPluginInstaller.released(slug)) return false;
+        String url = baseUrl() + "/plugin/" + slug + "/" + slug + ".jar";
+        return httpDownloadWithProgressResult(url, destination, null, current, null).success;
+    }
+
+    private static PluginDownloadResult httpDownloadWithProgressResult(String urlString, File destinationFile,
                                                                 DownloadProgressCallback callback,
-                                                                java.util.function.BooleanSupplier operationCurrent) {
+                                                                java.util.function.BooleanSupplier operationCurrent,
+                                                                String token) {
         try {
             if (!operationCurrent.getAsBoolean()) throw new IOException("Plugin download cancelled.");
             URL url = new URL(urlString);
             HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-            configureScopedTestRedirectPolicy(connection);
+            if (token == null) connection.setInstanceFollowRedirects(false);
+            else configureScopedTestRedirectPolicy(connection);
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
             connection.setReadTimeout(READ_TIMEOUT_MS);
@@ -1013,7 +1025,7 @@ public class NightbreakAccount {
             }
 
             String errorResponse = readErrorResponse(connection);
-            if (responseCode == 401) {
+            if (responseCode == 401 && token != null) {
                 logHttpError(urlString, responseCode, errorResponse);
             } else if (responseCode >= 500) {
                 Logger.warn("Nightbreak plugin update download failed (" + responseCode + ") for " + urlString

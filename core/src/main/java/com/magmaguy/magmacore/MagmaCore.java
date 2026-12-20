@@ -18,6 +18,7 @@ import com.magmaguy.magmacore.match.MatchCore;
 import com.magmaguy.magmacore.menus.AdvancedMenuHandler;
 import com.magmaguy.magmacore.menus.SetupMenu;
 import com.magmaguy.magmacore.nightbreak.NightbreakAccount;
+import com.magmaguy.magmacore.nightbreak.NightbreakSetup;
 import com.magmaguy.magmacore.nightbreak.NightbreakBulkDownloader;
 import com.magmaguy.magmacore.nightbreak.NightbreakContentRefresher;
 import com.magmaguy.magmacore.nightbreak.NightbreakLogoutMessages;
@@ -75,7 +76,6 @@ public final class MagmaCore {
         this.requestingPlugin = requestingPlugin;
         new AdvancedMenuHandler();
         CustomBiomeCompatibility.initializeMappings();
-        Logger.info("MagmaCore v1.29-SNAPSHOT initialized!");
         instance.registerLogify();
         instance.registerNightbreakLogin();
         instance.registerNightbreakLogout(pluginSpec);
@@ -93,6 +93,7 @@ public final class MagmaCore {
         //Register listeners
         if (plugin == null) return;
         PluginInitializationManager.onEnable(plugin);
+        NightbreakSetup.start(plugin);
         ScriptPlayerData.enable(plugin);
         if (!listenerRegistrations.add(plugin.getName())) return;
         Bukkit.getPluginManager().registerEvents(new SetupMenu.SetupMenuListeners(), plugin);
@@ -148,6 +149,7 @@ public final class MagmaCore {
         if (plugin != null) {
             OutdatedConfigurationArchive.unregister(plugin);
             listenerRegistrations.remove(plugin.getName());
+            NightbreakSetup.stop(plugin);
             NightbreakBulkDownloader.shutdown(plugin);
             NightbreakContentRefresher.shutdown(plugin);
             PluginInitializationManager.shutdown(plugin);
@@ -271,7 +273,6 @@ public final class MagmaCore {
 
         // 2) check if /nightbreaklogin is already registered
         if (commandMap.getCommand("nightbreaklogin") != null) {
-            requestingPlugin.getLogger().info("/nightbreaklogin is already registered, skipping.");
             return;
         }
 
@@ -294,7 +295,6 @@ public final class MagmaCore {
         );
         commandMap.register(requestingPlugin.getName(), wrapper);
 
-        Logger.info("Registered /nightbreaklogin command");
     }
 
     private void registerNightbreakLogout(NightbreakPluginSpec pluginSpec) {
@@ -310,8 +310,6 @@ public final class MagmaCore {
         }
 
         if (commandMap.getCommand("nightbreaklogout") != null) {
-            requestingPlugin.getLogger().info(
-                    "/nightbreaklogout is already registered, skipping.");
             return;
         }
 
@@ -334,7 +332,6 @@ public final class MagmaCore {
                 List.of("nightbreaklogout")
         );
         commandMap.register(requestingPlugin.getName(), wrapper);
-        Logger.info("Registered /nightbreaklogout command");
     }
 
     private void registerNightbreak() {
@@ -348,8 +345,11 @@ public final class MagmaCore {
             return;
         }
 
+        if (Bukkit.getPluginManager().getPermission("nightbreak.install") == null)
+            Bukkit.getPluginManager().addPermission(new Permission("nightbreak.install",
+                    "Install missing Nightbreak plugins on this server.", PermissionDefault.OP));
+
         if (commandMap.getCommand("nightbreak") != null) {
-            requestingPlugin.getLogger().info("/nightbreak is already registered, skipping.");
             return;
         }
 
@@ -370,7 +370,6 @@ public final class MagmaCore {
         );
         commandMap.register(requestingPlugin.getName(), wrapper);
 
-        Logger.info("Registered /nightbreak command");
     }
 
     // ---------------------------------------------------------------

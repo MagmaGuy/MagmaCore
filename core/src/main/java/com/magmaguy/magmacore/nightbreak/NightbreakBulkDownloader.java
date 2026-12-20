@@ -496,6 +496,12 @@ public final class NightbreakBulkDownloader {
         }
     }
 
+    static NightbreakContentManager.OperationGate firstInstallGate(JavaPlugin plugin) {
+        LifecycleLease lease = captureLease(plugin, null);
+        lease.firstInstall = true;
+        return lease;
+    }
+
     static NightbreakContentManager.OperationGate captureOperationGate(JavaPlugin plugin) {
         synchronized (LIFECYCLE_LOCK) {
             return new LifecycleLease(plugin, currentGenerationLocked(plugin), null);
@@ -510,6 +516,7 @@ public final class NightbreakBulkDownloader {
         private final JavaPlugin plugin;
         private final long generation;
         private final AtomicBoolean guard;
+        private boolean firstInstall;
         private final AtomicBoolean released = new AtomicBoolean(false);
 
         private LifecycleLease(JavaPlugin plugin, long generation, AtomicBoolean guard) {
@@ -529,6 +536,10 @@ public final class NightbreakBulkDownloader {
         public boolean publish(Path temporaryFile, Path destinationFile) throws IOException {
             synchronized (LIFECYCLE_LOCK) {
                 if (currentGenerationLocked(plugin) != generation) return false;
+                if (firstInstall) {
+                    NightbreakPluginInstaller.moveWithoutReplacing(temporaryFile.toFile(), destinationFile.toFile());
+                    return true;
+                }
                 try {
                     Files.move(temporaryFile, destinationFile,
                             StandardCopyOption.ATOMIC_MOVE,

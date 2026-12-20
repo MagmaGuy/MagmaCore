@@ -214,6 +214,7 @@ public class VersionChecker {
 
         @EventHandler
         public void onPlayerJoinEvent(PlayerJoinEvent event) {
+            if (com.magmaguy.magmacore.nightbreak.NightbreakSetup.participating()) return;
             new BukkitRunnable() {
                 @Override
                 public void run() {

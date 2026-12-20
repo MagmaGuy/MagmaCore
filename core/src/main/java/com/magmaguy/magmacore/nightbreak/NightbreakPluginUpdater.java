@@ -271,6 +271,7 @@ public final class NightbreakPluginUpdater {
     public static void autoDownloadPluginUpdateIfEnabled(JavaPlugin plugin, NightbreakPluginSpec spec) {
         ensureAutoDownloadConfigDefault(plugin);
         NightbreakChangelogManager.initialize(plugin, spec);
+        NightbreakSetup.ready(plugin, spec);
         startPluginUpdateMonitor(plugin, spec);
         // On a test server local builds replace the plugin, so a public download must not.
         if (NightbreakDevUpdateSource.startIfConfigured(plugin)) return;
@@ -380,6 +381,7 @@ public final class NightbreakPluginUpdater {
                                                                                                 Consumer<CommandSender> reloadAction) {
         if (plugin == null || spec == null || packagesSupplier == null || !spec.hasContentPackages()) return;
         NightbreakChangelogManager.registerContentSupplier(plugin, packagesSupplier);
+        NightbreakSetup.content(plugin, packagesSupplier);
         String key = cacheKey(plugin, spec);
         long generation = currentGeneration(plugin);
         String runningKey = key + "#" + generation;

@@ -1,0 +1,304 @@
+package com.magmaguy.magmacore.nightbreak;
+
+import com.magmaguy.magmacore.initialization.PluginInitializationManager;
+import com.magmaguy.magmacore.initialization.PluginInitializationState;
+import com.magmaguy.magmacore.translations.TranslationLanguages;
+import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.metadata.FixedMetadataValue;
+import org.bukkit.plugin.ServicePriority;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.*;
+
+/**
+ * Each plugin shades its own copy. Only Bukkit and JDK values cross that boundary.
+ * Register the concrete class so we never invoke unrelated functional services.
+ * All discovery, snapshots and configuration changes run on the server thread.
+ */
+public final class NightbreakSetup implements Listener, BiFunction<Player, List<String>, Object> {
+    private static final String PROTOCOL = "nightbreak.setup.v1";
+    private static final String INVITED = PROTOCOL + ".invited";
+    private static NightbreakSetup local;
+    private final JavaPlugin plugin;
+    private final String slug;
+    private final String generation = UUID.randomUUID().toString();
+    private final SetupWizard wizard;
+    private record Notice(Predicate<Player> applies, Consumer<Player> details) {}
+    private final Map<String, Notice> notices = new LinkedHashMap<>();
+    private NightbreakPluginSpec spec;
+    private BooleanSupplier done = () -> true;
+    private Consumer<String> finish;
+    private Supplier<String> language;
+    private Function<String, CompletableFuture<Boolean>> prepare;
+    private Predicate<String> save;
+    private String languagePermission;
+    private Supplier<? extends List<? extends NightbreakManagedContent>> packages = List::of;
+
+    private NightbreakSetup(JavaPlugin plugin, String slug) {
+        this.plugin = plugin;
+        this.slug = slug;
+        wizard = new SetupWizard(plugin);
+    }
+
+    public static void start(JavaPlugin plugin) {
+        String slug = plugin.getName().toLowerCase(Locale.ROOT);
+        if (!NightbreakPluginInstaller.released(slug)) return;
+        stop(plugin);
+        local = new NightbreakSetup(plugin, slug);
+        Bukkit.getServicesManager().register(NightbreakSetup.class, local, plugin, ServicePriority.Normal);
+        Bukkit.getPluginManager().registerEvents(local, plugin);
+        Bukkit.getPluginManager().registerEvents(local.wizard, plugin);
+    }
+
+    public static void stop(JavaPlugin plugin) {
+        if (local == null || local.plugin != plugin) return;
+        Bukkit.getServicesManager().unregister(local);
+        HandlerList.unregisterAll(local);
+        local.wizard.close();
+        local = null;
+    }
+
+    public static void notice(String label, Predicate<Player> applies, Consumer<Player> details) {
+        local.notices.put(label, new Notice(applies, details));
+    }
+
+    public static void refreshNotices() {
+        var peers = peers();
+        if (!peers.isEmpty()) peers.getFirst().call(null, "refresh");
+    }
+
+    public static boolean participating() {
+        return local != null;
+    }
+
+    public static void contribute(BooleanSupplier done, Consumer<String> finish) {
+        local.done = done;
+        local.finish = finish;
+    }
+
+    public static void language(String permission, Supplier<String> current,
+                                Function<String, CompletableFuture<Boolean>> prepare, Predicate<String> save) {
+        local.languagePermission = permission;
+        local.language = current;
+        local.prepare = prepare;
+        local.save = save;
+    }
+
+    static void content(JavaPlugin plugin, Supplier<? extends List<? extends NightbreakManagedContent>> packages) {
+        if (local != null && local.plugin == plugin) local.packages = packages;
+    }
+
+    static void ready(JavaPlugin plugin, NightbreakPluginSpec spec) {
+        if (local == null || local.plugin != plugin) return;
+        local.spec = spec;
+        NightbreakSetup participant = local;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (participant == local && participant.ready()) participant.reconcileInstall();
+        });
+        for (Player player : Bukkit.getOnlinePlayers()) local.schedule(player, 60);
+    }
+
+    private void reconcileInstall() {
+        // A selected companion that needs no settings was already confirmed in the global wizard.
+        // Leave the marker in place if its hard dependencies prevented it from starting.
+        var state = new SetupState(plugin);
+        String key = "installed." + slug;
+        if (!plugin.getDescription().getVersion().equals(state.read().getString(key))) return;
+        if (finish != null && language == null && !slug.equals("elitemobs") && !done.getAsBoolean())
+            finish.accept("");
+        state.update(settings -> settings.set(key, null));
+    }
+
+    private boolean ready() {
+        return spec != null && plugin.isEnabled() && (slug.equals("betterfood")
+                || PluginInitializationManager.getState(plugin.getName()) == PluginInitializationState.INITIALIZED);
+    }
+
+    record Peer(String slug, BiFunction<Player, List<String>, Object> service) {
+        Object call(Player player, String... request) {
+            return service.apply(player, List.of(request));
+        }
+
+        @SuppressWarnings("unchecked")
+        Map<String, String> view(Player player) {
+            return (Map<String, String>) call(player, "view");
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    static List<Peer> peers() {
+        var peers = new TreeMap<String, Peer>();
+        for (var plugin : Bukkit.getPluginManager().getPlugins()) {
+            if (!plugin.isEnabled()) continue;
+            String slug = plugin.getName().toLowerCase(Locale.ROOT);
+            if (!NightbreakPluginInstaller.released(slug)) continue;
+            for (var registration : Bukkit.getServicesManager().getRegistrations(plugin)) {
+                if (!registration.getService().getName().endsWith(".nightbreak.NightbreakSetup")
+                        || registration.getPlugin() != plugin
+                        || !(registration.getProvider() instanceof BiFunction<?, ?, ?> provider)) continue;
+                Peer peer = new Peer(slug, (BiFunction<Player, List<String>, Object>) provider);
+                if (PROTOCOL.equals(peer.call(null, "protocol"))) peers.put(slug, peer);
+            }
+        }
+        return List.copyOf(peers.values());
+    }
+
+    static boolean presenting(SetupWizard wizard) {
+        var peers = peers();
+        return local != null && local.wizard == wizard && !peers.isEmpty() && peers.getFirst().service == local;
+    }
+
+    private static final String LINK = PROTOCOL + ".link";
+
+    static void link(Player player, JavaPlugin presenter, boolean inventory) {
+        if (!player.hasPermission("nightbreak.login")) return;
+        // The command owner also handles confirmation, even when it is a different shaded copy.
+        player.setMetadata(LINK, new FixedMetadataValue(presenter, inventory));
+        Bukkit.getScheduler().runTaskLater(presenter, () -> player.removeMetadata(LINK, presenter), 35L * 60 * 20);
+        player.performCommand("nightbreaklogin");
+    }
+
+    static boolean linked(Player player) {
+        for (var marker : player.getMetadata(LINK)) {
+            var owner = marker.getOwningPlugin();
+            if (owner == null || !owner.isEnabled()) continue;
+            player.removeMetadata(LINK, owner);
+            if (!player.hasPermission("nightbreak.login")) return false;
+            player.sendMessage("§aNightbreak account linked. §7Disconnect with /nightbreaklogout.");
+            command(player, marker.asBoolean() ? new String[]{"content", "inventory"} : new String[]{"content"});
+            return true;
+        }
+        return false;
+    }
+
+    public static void open(Player player) {
+        command(player, new String[]{"setup"});
+    }
+
+    public static void command(Player player, String[] args) {
+        var peers = peers();
+        if (peers.isEmpty()) {
+            player.sendMessage("§eNightbreak is still starting. Try /nightbreak again shortly.");
+            return;
+        }
+        var request = new ArrayList<>(List.of("command"));
+        request.addAll(Arrays.asList(args));
+        peers.getFirst().service.apply(player, request);
+    }
+
+    private boolean pending(Player player) {
+        return finish != null && player.hasPermission(spec.initializePermission()) && !done.getAsBoolean();
+    }
+
+    private boolean languageAllowed(Player player) {
+        return language != null && player.hasPermission(languagePermission)
+                && "english".equalsIgnoreCase(language.get());
+    }
+
+    private Map<String, String> snapshot(Player player) {
+        var view = new HashMap<String, String>();
+        view.put("generation", generation);
+        if (pending(player)) {
+            view.put("pending", spec.displayName());
+            if (languageAllowed(player)) view.put("language", language.get());
+        }
+        if (player.hasPermission(spec.adminPermission()) || player.hasPermission(spec.setupPermission())) {
+            view.put("manage", spec.rootCommand());
+            var check = NightbreakPluginUpdater.getCachedUpdateCheck(plugin, spec).check();
+            if (check != null && check.updateAvailable()) view.put("version", String.valueOf(check.remoteVersion()));
+            if (spec.hasContentPackages()) {
+                long updates = packages.get().stream().filter(Objects::nonNull)
+                        .filter(c -> c.isInstalled() && c.isOutOfDate()).count();
+                if (updates > 0) view.put("updates", String.valueOf(updates));
+            }
+        }
+        if (spec.hasContentPackages() && player.hasPermission(spec.adminPermission())) view.put("content", slug);
+        if (view.containsKey("pending") || view.containsKey("manage")) {
+            for (var recommendation : NightbreakPluginCatalog.recommendationsFor(slug)) {
+                if (recommendation.relationType() == NightbreakPluginCatalog.RelationType.RECOMMENDED
+                        && NightbreakPluginInstaller.released(recommendation.slug()))
+                    view.put("suggest." + recommendation.slug(), spec.displayName());
+            }
+        }
+        notices.forEach((label, notice) -> {
+            if (notice.applies.test(player)) view.put("notice." + label, label);
+        });
+        String notes = NightbreakChangelogManager.announcement(player);
+        if (notes != null) view.put("notes", notes);
+        return view;
+    }
+
+    @Override
+    public Object apply(Player player, List<String> request) {
+        if (local != this || !ready()) return null;
+        return switch (request.getFirst()) {
+            case "protocol" -> PROTOCOL;
+            case "command" -> {
+                wizard.command(player, request.subList(1, request.size()));
+                yield null;
+            }
+            case "view" -> snapshot(player);
+            case "refresh" -> {
+                for (Player online : Bukkit.getOnlinePlayers()) schedule(online, 60);
+                yield null;
+            }
+            case "notice" -> {
+                var notice = notices.get(request.get(1));
+                if (notice != null && notice.applies.test(player)) notice.details.accept(player);
+                yield null;
+            }
+            case "prepare" -> {
+                String choice = request.get(1);
+                yield pending(player) && languageAllowed(player) && TranslationLanguages.OFFICIAL.contains(choice)
+                        ? prepare.apply(choice) : CompletableFuture.completedFuture(false);
+            }
+            case "finish" -> {
+                String choice = request.get(1);
+                String style = request.get(2);
+                if (!pending(player)) yield false;
+                if (slug.equals("elitemobs") && !Set.of("defaults", "content", "minimal").contains(style)) yield false;
+                if (!choice.isEmpty() && (!languageAllowed(player)
+                        || !TranslationLanguages.OFFICIAL.contains(choice) || !save.test(choice))) yield false;
+                finish.accept(style);
+                yield done.getAsBoolean();
+            }
+            case "missing" -> player.hasPermission(spec.adminPermission())
+                    ? SetupContent.missing(plugin, packages.get()).keySet() : Set.of();
+            case "download" -> SetupContent.download(plugin, spec, player, packages, request.get(1));
+            default -> null;
+        };
+    }
+
+    @EventHandler
+    public void join(PlayerJoinEvent event) {
+        schedule(event.getPlayer(), 60);
+    }
+
+    @EventHandler
+    public void quit(PlayerQuitEvent event) {
+        event.getPlayer().removeMetadata(INVITED, plugin);
+        event.getPlayer().removeMetadata(LINK, plugin);
+        wizard.forget(event.getPlayer());
+    }
+
+    private void schedule(Player player, int elapsed) {
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (local != this || !player.isOnline() || player.hasMetadata(INVITED) || !presenting(wizard)) return;
+            if (elapsed < 200 && Arrays.stream(Bukkit.getPluginManager().getPlugins())
+                    .anyMatch(p -> NightbreakPluginInstaller.released(p.getName().toLowerCase(Locale.ROOT))
+                            && PluginInitializationManager.getState(p.getName()) == PluginInitializationState.INITIALIZING)) {
+                schedule(player, elapsed + 20);
+                return;
+            }
+            if (wizard.invite(player)) player.setMetadata(INVITED, new FixedMetadataValue(plugin, true));
+        }, elapsed == 60 ? 60 : 20);
+    }
+}

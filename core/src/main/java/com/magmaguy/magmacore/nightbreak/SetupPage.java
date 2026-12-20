@@ -1,0 +1,219 @@
+package com.magmaguy.magmacore.nightbreak;
+
+import com.magmaguy.magmacore.dialog.DialogManager;
+import com.magmaguy.magmacore.util.VersionChecker;
+import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
+import org.bukkit.Material;
+import org.bukkit.DyeColor;
+import org.bukkit.block.banner.Pattern;
+import org.bukkit.block.banner.PatternType;
+import org.bukkit.inventory.ItemFlag;
+import org.bukkit.inventory.meta.BannerMeta;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.*;
+
+import static com.magmaguy.magmacore.dialog.DialogManager.*;
+
+/** A single page definition feeds both the native Java dialog and the chest menu. */
+final class SetupPage implements InventoryHolder {
+    record Button(String id, String label, String detail, Material icon, String url) {}
+    record Choice(String slug, String name, String benefit, boolean selected) {}
+
+    final String token = UUID.randomUUID().toString();
+    final List<Button> actions = new ArrayList<>();
+    final List<Choice> choices = new ArrayList<>();
+    final Map<Integer, String> slots = new HashMap<>();
+    private final String title;
+    private final String heading;
+    private final String body;
+    private final int columns;
+    private Inventory inventory;
+
+    SetupPage(String title, String heading, String body, int columns) {
+        this.title = title;
+        this.heading = heading;
+        this.body = body;
+        this.columns = columns;
+    }
+
+    void button(String id, String label, Material icon, String detail) {
+        actions.add(new Button(id, label, detail, icon, null));
+    }
+
+    void link(String label, String url, String detail) {
+        actions.add(new Button("url" + actions.size(), label, detail, Material.MAP, url));
+    }
+
+    static boolean inventoryClient(Player player) {
+        if (VersionChecker.serverVersionOlderThan(21, 6)) return true;
+        if (api(player, "floodgate", "org.geysermc.floodgate.api.FloodgateApi", "getInstance", "isFloodgatePlayer")
+                || api(player, "Geyser-Spigot", "org.geysermc.geyser.api.GeyserApi", "api", "isBedrockPlayer")) return true;
+        var via = Bukkit.getPluginManager().getPlugin("ViaVersion");
+        if (via != null && via.isEnabled()) {
+            try {
+                var loader = via.getClass().getClassLoader();
+                Object api = Class.forName("com.viaversion.viaversion.api.Via", false, loader).getMethod("getAPI").invoke(null);
+                Object protocol = api.getClass().getMethod("getPlayerVersion", UUID.class).invoke(api, player.getUniqueId());
+                if (protocol instanceof Integer version && version < 771) return true;
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                // Optional API. The explicit inventory command also works behind a proxy.
+            }
+        }
+        // Floodgate's default UUID range is also used when the bridge runs only on the proxy.
+        return player.getUniqueId().getMostSignificantBits() == 0;
+    }
+
+    private static boolean api(Player player, String pluginName, String name, String accessor, String method) {
+        var bridge = Bukkit.getPluginManager().getPlugin(pluginName);
+        if (bridge == null || !bridge.isEnabled()) return false;
+        try {
+            var type = Class.forName(name, false, bridge.getClass().getClassLoader());
+            Object api = type.getMethod(accessor).invoke(null);
+            return Boolean.TRUE.equals(type.getMethod(method, UUID.class).invoke(api, player.getUniqueId()));
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            return false;
+        }
+    }
+
+    void dialog(Player player) {
+        var dialog = new MultiActionDialogBuilder().title("§6§lNightbreak  §7|  §f" + title)
+                .canCloseWithEscape(true).pause(false).columns(columns);
+        dialog.addBody(PlainMessageBody.of("§e" + heading + (body.isBlank() ? "" : "\n\n§f" + body)).width(350));
+        StringBuilder bits = new StringBuilder();
+        for (int i = 0; i < choices.size(); i++) {
+            Choice choice = choices.get(i);
+            String key = "p" + i;
+            dialog.addInput(BooleanInput.of(key, "§b" + choice.name + "  §8•  §f" + choice.benefit)
+                    .initial(choice.selected).onTrue("1").onFalse("0"));
+            bits.append("$(").append(key).append(")");
+        }
+        for (Button button : actions) {
+            String command = "/nightbreak act " + token + " " + button.id;
+            Action action = button.url != null ? new OpenUrlAction(button.url)
+                    : bits.isEmpty() ? new RunCommandAction(command)
+                    : new DynamicRunCommandAction(command + " " + bits);
+            int width = switch (columns) {
+                case 4 -> 94;
+                case 3 -> 122;
+                case 2 -> 158;
+                default -> 220;
+            };
+            var control = ActionButton.of(button.label, action).width(width);
+            if (columns != 4 && !button.detail.isBlank() && !body.contains(button.detail)) control.tooltip(button.detail);
+            if (button.id.equals("back")) dialog.exitAction(control);
+            else dialog.addAction(control);
+        }
+        DialogManager.sendDialog(player, dialog, this);
+    }
+
+    void chest(Player player) {
+        String pageName = heading.startsWith("Choose a language") ? "Language"
+                : heading.startsWith("Choose a play style") ? "Play style"
+                : heading.startsWith("Highly recommended") ? "Free plugins"
+                : heading.startsWith("Easily install") ? "Content" : title.split("  §b")[0];
+        String counter = title.contains("  §b") ? title.substring(title.indexOf("  §b")).replace("§b", "§3") : "";
+        inventory = Bukkit.createInventory(this, 54, "§6Nightbreak §8· " + pageName + counter);
+        draw();
+        player.openInventory(inventory);
+    }
+
+    void draw() {
+        inventory.clear();
+        slots.clear();
+        inventory.setItem(4, item(Material.WRITABLE_BOOK, "§e" + heading, body));
+        int size = choices.size();
+        for (int i = 0; i < size; i++) {
+            Choice choice = choices.get(i);
+            int slot = centered(i, size, 2);
+            slots.put(slot, "toggle" + i);
+            inventory.setItem(slot, item(choice.selected ? Material.LIME_DYE : Material.GRAY_DYE,
+                    (choice.selected ? "§a✓ " : "§7○ ") + choice.name, choice.benefit
+                            + "\n\n" + (choice.selected ? "§aSelected · Tap to remove" : "§7Tap to select")));
+        }
+        var buttons = actions.stream().filter(b -> !b.id.equals("back")).toList();
+        for (Button button : actions) {
+            int i = buttons.indexOf(button);
+            int slot = i < 0 ? 45 : buttons.size() > 4 ? 10 + i / 7 * 9 + i % 7
+                    : centered(i, buttons.size(), size > 0 ? 4 : 3);
+            slots.put(slot, button.id);
+            inventory.setItem(slot, columns == 4 ? languageItem(button) : item(button.icon, button.label, button.detail));
+        }
+    }
+
+    // Vanilla banner patterns give touch users visual cues even before they inspect an item.
+    private static ItemStack languageItem(Button button) {
+        return switch (button.id) {
+            case "english" -> banner(button, Material.WHITE_BANNER, DyeColor.RED, PatternType.STRAIGHT_CROSS);
+            case "spanish" -> banner(button, Material.YELLOW_BANNER, DyeColor.RED, PatternType.STRIPE_TOP, DyeColor.RED, PatternType.STRIPE_BOTTOM);
+            case "french" -> banner(button, Material.WHITE_BANNER, DyeColor.BLUE, PatternType.STRIPE_LEFT, DyeColor.RED, PatternType.STRIPE_RIGHT);
+            case "german" -> banner(button, Material.RED_BANNER, DyeColor.BLACK, PatternType.STRIPE_TOP, DyeColor.YELLOW, PatternType.STRIPE_BOTTOM);
+            case "portuguese" -> banner(button, Material.RED_BANNER, DyeColor.GREEN, PatternType.HALF_VERTICAL, DyeColor.YELLOW, PatternType.CIRCLE);
+            case "portugueseBrazilian" -> banner(button, Material.GREEN_BANNER, DyeColor.YELLOW, PatternType.RHOMBUS, DyeColor.BLUE, PatternType.CIRCLE);
+            case "italian" -> banner(button, Material.WHITE_BANNER, DyeColor.GREEN, PatternType.STRIPE_LEFT, DyeColor.RED, PatternType.STRIPE_RIGHT);
+            case "dutch" -> banner(button, Material.WHITE_BANNER, DyeColor.RED, PatternType.STRIPE_TOP, DyeColor.BLUE, PatternType.STRIPE_BOTTOM);
+            case "polish" -> banner(button, Material.WHITE_BANNER, DyeColor.RED, PatternType.HALF_HORIZONTAL_BOTTOM);
+            case "czech" -> banner(button, Material.WHITE_BANNER, DyeColor.RED, PatternType.HALF_HORIZONTAL_BOTTOM, DyeColor.BLUE, PatternType.TRIANGLE_TOP);
+            case "hungarian" -> banner(button, Material.WHITE_BANNER, DyeColor.RED, PatternType.STRIPE_TOP, DyeColor.GREEN, PatternType.STRIPE_BOTTOM);
+            case "romanian" -> banner(button, Material.YELLOW_BANNER, DyeColor.BLUE, PatternType.STRIPE_LEFT, DyeColor.RED, PatternType.STRIPE_RIGHT);
+            case "russian" -> banner(button, Material.BLUE_BANNER, DyeColor.WHITE, PatternType.STRIPE_TOP, DyeColor.RED, PatternType.STRIPE_BOTTOM);
+            case "turkish" -> banner(button, Material.RED_BANNER, DyeColor.WHITE, PatternType.CIRCLE);
+            case "vietnamese" -> banner(button, Material.RED_BANNER, DyeColor.YELLOW, PatternType.RHOMBUS);
+            case "indonesian" -> banner(button, Material.WHITE_BANNER, DyeColor.RED, PatternType.HALF_HORIZONTAL);
+            case "chineseSimplified" -> banner(button, Material.RED_BANNER, DyeColor.YELLOW, PatternType.SQUARE_TOP_LEFT);
+            case "chineseTraditional" -> banner(button, Material.RED_BANNER, DyeColor.BLUE, PatternType.SQUARE_TOP_LEFT);
+            case "japanese" -> banner(button, Material.WHITE_BANNER, DyeColor.RED, PatternType.CIRCLE);
+            case "korean" -> banner(button, Material.WHITE_BANNER, DyeColor.BLUE, PatternType.CIRCLE, DyeColor.RED, PatternType.STRIPE_MIDDLE);
+            default -> item(button.icon, button.label, button.detail);
+        };
+    }
+
+    private static ItemStack banner(Button button, Material base, DyeColor first, PatternType pattern) {
+        return banner(button, base, first, pattern, null, null);
+    }
+
+    private static ItemStack banner(Button button, Material base, DyeColor first, PatternType pattern,
+                                    DyeColor second, PatternType overlay) {
+        var stack = item(base, button.label, button.detail);
+        BannerMeta meta = (BannerMeta) stack.getItemMeta();
+        meta.addPattern(new Pattern(first, pattern));
+        if (second != null) meta.addPattern(new Pattern(second, overlay));
+        meta.addItemFlags(ItemFlag.HIDE_ADDITIONAL_TOOLTIP);
+        stack.setItemMeta(meta);
+        return stack;
+    }
+
+    private static int centered(int index, int count, int row) {
+        return row * 9 + 4 + (2 * index - count + 1);
+    }
+
+    private static ItemStack item(Material material, String name, String detail) {
+        var stack = new ItemStack(material);
+        var meta = stack.getItemMeta();
+        meta.setDisplayName("§r" + name);
+        var lore = new ArrayList<String>();
+        for (String line : detail.split("\n")) {
+            String color = "§7";
+            while (line.length() > 35) {
+                int space = line.lastIndexOf(' ', 35);
+                if (space <= 0) break;
+                String part = color + line.substring(0, space);
+                lore.add(part);
+                color = ChatColor.getLastColors(part);
+                line = line.substring(space + 1);
+            }
+            lore.add(color + line);
+        }
+        meta.setLore(lore);
+        stack.setItemMeta(meta);
+        return stack;
+    }
+
+    @Override public Inventory getInventory() {
+        return inventory;
+    }
+}

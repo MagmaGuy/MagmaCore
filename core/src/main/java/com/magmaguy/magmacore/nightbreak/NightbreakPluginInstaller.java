@@ -32,6 +32,11 @@ public final class NightbreakPluginInstaller {
     private static final Set<String> RUNNING_INSTALLS =
             ConcurrentHashMap.newKeySet();
 
+    static boolean released(String slug) {
+        return NightbreakPluginCatalog.find(slug).filter(e -> e.slug().equals(slug) && e.sourceType() == NightbreakPluginCatalog.SourceType.NIGHTBREAK
+                && !e.slug().equals("extractioncraft")).isPresent();
+    }
+
     private NightbreakPluginInstaller() {
     }
 
@@ -58,6 +63,15 @@ public final class NightbreakPluginInstaller {
                                            NightbreakPluginCatalog.Entry entry,
                                            CommandSender sender,
                                            Consumer<InstallResult> callback) {
+        if (released(entry.slug()) && sender instanceof Player player) {
+            FirstInstall.start(ownerPlugin, player, entry.slug(), result -> {
+                sendInstallResult(player, result);
+                if (result.status() == InstallStatus.DOWNLOADED && FirstInstall.needsWorldEdit(result.entry().slug()))
+                    FirstInstall.worldEditLink(player);
+                if (callback != null) callback.accept(result);
+            });
+            return;
+        }
         long generation =
                 NightbreakPluginUpdater.lifecycleGeneration(ownerPlugin);
         NightbreakPluginAsyncWorkTracker.Work work =
@@ -379,7 +393,7 @@ public final class NightbreakPluginInstaller {
         return value;
     }
 
-    private static File resolveUpdateFolder(JavaPlugin plugin) {
+    static File resolveUpdateFolder(JavaPlugin plugin) {
         try {
             Object updateFolder = Bukkit.getServer().getClass().getMethod("getUpdateFolderFile").invoke(Bukkit.getServer());
             if (updateFolder instanceof File file) return file;
@@ -427,7 +441,7 @@ public final class NightbreakPluginInstaller {
      * at once and fails if the name exists, whereas ATOMIC_MOVE replaces the target on Windows
      * and Linux.
      */
-    private static void moveWithoutReplacing(File source, File target) throws IOException {
+    static void moveWithoutReplacing(File source, File target) throws IOException {
         Path sourcePath = source.toPath();
         Path targetPath = target.toPath();
         try {
@@ -455,7 +469,7 @@ public final class NightbreakPluginInstaller {
         }
     }
 
-    private static String sha256(File file) {
+    static String sha256(File file) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             try (FileInputStream inputStream = new FileInputStream(file)) {

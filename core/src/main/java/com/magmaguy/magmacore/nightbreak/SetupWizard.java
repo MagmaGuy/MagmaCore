@@ -1,0 +1,510 @@
+package com.magmaguy.magmacore.nightbreak;
+
+import com.magmaguy.magmacore.dialog.DialogManager;
+import com.magmaguy.magmacore.util.SpigotMessage;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.event.*;
+import org.bukkit.event.inventory.*;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+
+import static com.magmaguy.magmacore.nightbreak.NightbreakSetup.Peer;
+
+/** Only the elected presenter owns sessions. Every button is bound to the player and the displayed page. */
+final class SetupWizard implements Listener {
+    private static final long TTL = Duration.ofMinutes(10).toMillis();
+    private static final String CONTENT_URL = "https://nightbreak.io/content/";
+    private final JavaPlugin plugin;
+    private final SetupState state;
+    private final Map<UUID, Session> sessions = new HashMap<>();
+    private Session writing;
+    private long busyUntil;
+    private volatile boolean closed;
+
+    SetupWizard(JavaPlugin plugin) {
+        this.plugin = plugin;
+        state = new SetupState(plugin);
+    }
+
+    private SetupPlan plan(Player player) {
+        return new SetupPlan(player, state.read());
+    }
+
+    boolean invite(Player player) {
+        var settings = state.read();
+        if (settings.getLong("later") > System.currentTimeMillis() || sessions.containsKey(player.getUniqueId())) return false;
+        var plan = new SetupPlan(player, settings);
+        boolean fresh = !plan.pending.isEmpty();
+        String key = "announced." + player.getUniqueId();
+        if (!fresh && (plan.notes.isEmpty() && plan.updates.isEmpty() && plan.notices.isEmpty() || plan.digest().equals(settings.getString(key))))
+            return false;
+        String action = fresh ? "/nightbreak setup" : "/nightbreak";
+        String message = fresh ? "Finish server setup" : plan.notices.isEmpty()
+                ? "Updates and release notes" : "Server configuration needs attention";
+        if (SetupPage.inventoryClient(player)) {
+            player.sendMessage("§6Nightbreak §8· §f" + message + " §a" + action + (fresh ? " inventory §7· /nightbreak later" : ""));
+        } else {
+            player.spigot().sendMessage(SpigotMessage.simpleMessage("&6Nightbreak &8· &f" + message + " "),
+                    SpigotMessage.commandHoverMessage(fresh ? "&a[Set up]" : "&b[Review]", "&7" + action, action),
+                    SpigotMessage.commandHoverMessage(" &7[Later]", "&7Remind me in seven days", "/nightbreak later"));
+        }
+        if (!fresh) state.update(s -> s.set(key, plan.digest()));
+        return true;
+    }
+
+    void command(Player player, List<String> args) {
+        String verb = args.isEmpty() ? "" : args.getFirst().toLowerCase(Locale.ROOT);
+        if (verb.equals("act")) {
+            Session session = sessions.get(player.getUniqueId());
+            if (session != null && !session.inventory && args.size() >= 3 && args.size() <= 4)
+                session.click(args.get(1), args.get(2), args.size() == 4 ? args.get(3) : "");
+            return;
+        }
+        var plan = plan(player);
+        if (plan.pending.isEmpty() && plan.manage.isEmpty() && plan.notes.isEmpty() && plan.notices.isEmpty() && plan.content.isEmpty()
+                && !player.hasPermission("nightbreak.plugins")) {
+            player.sendMessage("§cYou don't have permission to configure Nightbreak plugins.");
+            return;
+        }
+        if (verb.equals("later")) {
+            if (plan.pending.isEmpty() && plan.notes.isEmpty() && plan.updates.isEmpty() && plan.notices.isEmpty()) return;
+            state.update(s -> {
+                s.set("later", System.currentTimeMillis() + Duration.ofDays(7).toMillis());
+                s.set("announced." + player.getUniqueId(), null);
+            });
+            player.sendMessage("§7Nightbreak reminders paused for a week. Resume with §f/nightbreak setup§7.");
+            return;
+        }
+        if (!List.of("", "setup", "content").contains(verb)) {
+            player.sendMessage("§7/nightbreak setup [inventory]  ·  /nightbreak content  ·  /nightbreak plugins");
+            return;
+        }
+        if (writing != null && System.currentTimeMillis() < busyUntil) {
+            player.sendMessage("§eNightbreak is already applying a selection. Try again shortly.");
+            return;
+        }
+        forget(player);
+        boolean inventory = args.contains("inventory") || SetupPage.inventoryClient(player);
+        var session = new Session(player, inventory, plan);
+        sessions.put(player.getUniqueId(), session);
+        if (verb.isEmpty()) session.overview();
+        else if (verb.equals("content")) session.content();
+        else session.begin();
+    }
+
+    void forget(Player player) {
+        Session previous = sessions.remove(player.getUniqueId());
+        if (previous != null) {
+            previous.release();
+            previous.dismiss();
+        }
+    }
+
+    void close() {
+        closed = true;
+        HandlerList.unregisterAll(this);
+        for (var session : List.copyOf(sessions.values())) session.dismiss();
+        sessions.clear();
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void click(InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof SetupPage page)) return;
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player) || !event.isLeftClick() && !event.isRightClick()
+                || event.isShiftClick()) return;
+        String id = page.slots.get(event.getRawSlot());
+        if (id == null) return;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            Session session = sessions.get(player.getUniqueId());
+            if (session != null && session.inventory && session.page == page
+                    && player.getOpenInventory().getTopInventory().getHolder() == page)
+                session.click(page.token, id, "");
+        });
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void drag(InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof SetupPage) event.setCancelled(true);
+    }
+
+    @EventHandler
+    public void close(InventoryCloseEvent event) {
+        if (!(event.getInventory().getHolder() instanceof SetupPage page)) return;
+        var session = sessions.get(event.getPlayer().getUniqueId());
+        if (session != null && session.page == page) sessions.remove(event.getPlayer().getUniqueId());
+    }
+
+    enum Step { LANGUAGE, STYLE, PLUGINS, CONFIRM, ACCOUNT }
+
+    private final class Session {
+        final Player player;
+        final boolean inventory;
+        final SetupPlan initial;
+        final List<Step> steps = new ArrayList<>();
+        final Set<String> selected = new LinkedHashSet<>();
+        final List<String> installed = new ArrayList<>();
+        final List<String> failed = new ArrayList<>();
+        final List<String> targets = new ArrayList<>();
+        final Map<String, Runnable> actions = new HashMap<>();
+        long expires;
+        SetupPage page;
+        int position;
+        String style = "";
+        String language;
+        String summary = "";
+        boolean worldEdit;
+        boolean confirming;
+
+        Session(Player player, boolean inventory, SetupPlan initial) {
+            this.player = player;
+            this.inventory = inventory;
+            this.initial = initial;
+            language = initial.language;
+            expires = System.currentTimeMillis() + TTL;
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (sessions.get(player.getUniqueId()) == this) forget(player);
+            }, TTL / 50);
+        }
+
+        boolean current() {
+            return !closed && player.isOnline() && sessions.get(player.getUniqueId()) == this
+                    && System.currentTimeMillis() < expires && NightbreakSetup.presenting(SetupWizard.this);
+        }
+
+        void dismiss() {
+            SetupPage previous = page;
+            page = null;
+            if (previous == null) return;
+            if (inventory && player.getOpenInventory().getTopInventory().getHolder() == previous) player.closeInventory();
+            else DialogManager.clearOwnedDialog(player, previous);
+        }
+
+        void show(SetupPage next) {
+            if (!current()) return;
+            page = next;
+            if (inventory) page.chest(player);
+            else page.dialog(player);
+        }
+
+        void click(String token, String id, String bits) {
+            if (!current() || page == null || !page.token.equals(token)) return;
+            if (inventory && id.startsWith("toggle")) {
+                int i = Integer.parseInt(id.substring(6));
+                var choice = page.choices.get(i);
+                if (!selected.add(choice.slug())) selected.remove(choice.slug());
+                page.choices.set(i, new SetupPage.Choice(choice.slug(), choice.name(), choice.benefit(), !choice.selected()));
+                page.draw();
+                return;
+            }
+            var button = page.actions.stream().filter(b -> b.id().equals(id)).findFirst().orElse(null);
+            if (button == null) return;
+            if (!inventory && !page.choices.isEmpty()) {
+                if (!bits.matches("[01]{" + page.choices.size() + "}")) return;
+                selected.clear();
+                for (int i = 0; i < bits.length(); i++) if (bits.charAt(i) == '1') selected.add(page.choices.get(i).slug());
+            }
+            if (!inventory) DialogManager.forgetDialogOwner(player, page);
+            dismiss();
+            if (button.url() != null) {
+                if (inventory) player.spigot().sendMessage(SpigotMessage.hoverLinkMessage("&b&n" + button.url(),
+                        "&7" + button.detail(), button.url()));
+                forget(player);
+                return;
+            }
+            Runnable action = actions.get(id);
+            if (action != null) action.run();
+        }
+
+        void begin() {
+            if (initial.pending.isEmpty()) {
+                overview();
+                return;
+            }
+            var folders = new FirstInstall.Folders(plugin);
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+                var missing = folders.missing(initial.suggestions.keySet());
+                sync(() -> {
+                    if (!initial.languages.isEmpty() && language.isEmpty()) steps.add(Step.LANGUAGE);
+                    if (initial.style) steps.add(Step.STYLE);
+                    for (String slug : initial.suggestions.keySet()) if (missing.contains(slug)) targets.add(slug);
+                    selected.addAll(targets);
+                    if (!targets.isEmpty()) steps.add(Step.PLUGINS);
+                    if (steps.isEmpty()) steps.add(Step.CONFIRM);
+                    if (initial.account) steps.add(Step.ACCOUNT);
+                    render();
+                });
+            });
+        }
+
+        void sync(Runnable action) {
+            if (!closed) Bukkit.getScheduler().runTask(plugin, () -> {
+                if (current()) action.run();
+            });
+        }
+
+        void button(SetupPage p, String id, String name, Material material, String detail, Runnable action) {
+            p.button(id, name, material, detail);
+            actions.put(id, action);
+        }
+
+        String title() {
+            return (steps.get(position) == Step.STYLE ? "EliteMobs" : "Server setup")
+                    + (steps.size() > 1 ? "  §b" + (position + 1) + "/" + steps.size() : "");
+        }
+
+        void render() {
+            actions.clear();
+            SetupPage next;
+            if (confirming || steps.get(position) == Step.CONFIRM) {
+                next = new SetupPage(title(), "Save server setup", selection(), 2);
+                button(next, "save", "§aSave setup", Material.LIME_DYE, selection(), this::commit);
+            } else switch (steps.get(position)) {
+                case LANGUAGE -> {
+                    next = new SetupPage(title(), "Choose a language for Nightbreak plugins", "", 4);
+                    SetupCopy.LANGUAGES.forEach((key, name) ->
+                            button(next, key, (key.equals(language.isEmpty() ? "english" : language) ? "§a" : "§f") + name,
+                                    Material.BOOK, "Use " + name + " for supported plugins", () -> {
+                                        language = key;
+                                        advance();
+                                    }));
+                }
+                case STYLE -> {
+                    next = new SetupPage(title(), "Choose a play style", SetupCopy.styles(), 3);
+                    SetupCopy.STYLES.forEach((key, preset) ->
+                            button(next, key, preset.label(), preset.icon(), preset.detail(), () -> {
+                                style = key;
+                                advance();
+                            }));
+                }
+                case PLUGINS -> {
+                    boolean one = targets.size() == 1;
+                    String slug = targets.getFirst();
+                    next = new SetupPage(title(), "Highly recommended free plugin" + (one ? "" : "s")
+                            + " §fby §6MagmaGuy", one ? "§b" + name(slug) + "  §8•  §f" + initial.benefit(slug) : "", 2);
+                    if (!one) for (String target : targets)
+                        next.choices.add(new SetupPage.Choice(target, name(target), initial.benefit(target), selected.contains(target)));
+                    button(next, "install", one ? "§aInstall for free" : "§aInstall selected", Material.EMERALD,
+                            (one ? name(slug) + " · " + initial.benefit(slug) + "\n" : "") + "Save setup and download. Restart when ready.", this::commit);
+                    button(next, "skip", one ? "Skip" : "Skip plugins", Material.GRAY_DYE, "Save setup without installing plugins", () -> {
+                        selected.clear();
+                        commit();
+                    });
+                }
+                case ACCOUNT -> {
+                    content();
+                    return;
+                }
+                default -> throw new IllegalStateException();
+            }
+            if (confirming || position > 0) button(next, "back", "Back", Material.ARROW, "Keep my choices", () -> {
+                if (confirming) confirming = false;
+                else position--;
+                render();
+            });
+            show(next);
+        }
+
+        void advance() {
+            if (position + 1 >= steps.size() || steps.get(position + 1) == Step.ACCOUNT) confirming = true;
+            else position++;
+            render();
+        }
+
+        String selection() {
+            var names = initial.pending.stream().map(p -> name(p.slug())).toList();
+            return String.join(", ", names)
+                    + (language.isEmpty() ? "" : "\n" + SetupCopy.LANGUAGES.get(language))
+                    + (style.isEmpty() ? "" : "\n" + SetupCopy.STYLES.get(style).label());
+        }
+
+        boolean reserve() {
+            if (writing != null && System.currentTimeMillis() < busyUntil) {
+                end("§eSomeone is already applying setup. Try /nightbreak again shortly.");
+                return false;
+            }
+            writing = this;
+            busyUntil = System.currentTimeMillis() + TTL;
+            return true;
+        }
+
+        void release() {
+            if (writing == this) writing = null;
+        }
+
+        void end(String message) {
+            release();
+            if (!message.isBlank()) player.sendMessage(message);
+            if (sessions.get(player.getUniqueId()) == this) forget(player);
+        }
+
+        boolean unchanged() {
+            if (current() && plan(player).revision.equals(initial.revision)) return true;
+            end("§eThe server setup changed. Reopen /nightbreak setup to review it.");
+            return false;
+        }
+
+        void commit() {
+            if (!unchanged() || !reserve()) return;
+            String translation = language.equals("english") ? "" : language;
+            var preparations = new ArrayList<CompletableFuture<?>>();
+            if (!translation.isEmpty()) for (Peer peer : initial.languages)
+                preparations.add((CompletableFuture<?>) peer.call(player, "prepare", translation));
+            if (!preparations.isEmpty() || !selected.isEmpty()) player.sendMessage("§6Nightbreak §8· §7Applying your selection…");
+            CompletableFuture.allOf(preparations.toArray(CompletableFuture[]::new)).whenComplete((ignored, error) -> sync(() -> {
+                if (writing != this || !unchanged()) return;
+                if (error != null || preparations.stream().anyMatch(f -> !Boolean.TRUE.equals(f.join()))) {
+                    end("§eCould not prepare that language. Retry with /nightbreak setup.");
+                    return;
+                }
+                for (Peer peer : initial.pending) {
+                    if (!Boolean.TRUE.equals(peer.call(player, "finish", initial.languages.contains(peer) ? translation : "", style))) {
+                        end("§eCould not save " + name(peer.slug()) + ". Review /nightbreak setup.");
+                        return;
+                    }
+                }
+                state.update(settings -> {
+                    if (!language.isEmpty()) settings.set("language", language);
+                    for (String slug : targets) if (!selected.contains(slug)) settings.set("declined." + slug, true);
+                    settings.set("later", null);
+                });
+                install(new ArrayDeque<>(selected));
+            }));
+        }
+
+        void install(Deque<String> remaining) {
+            if (!current() || writing != this) {
+                release();
+                return;
+            }
+            if (!remaining.isEmpty()) {
+                String slug = remaining.removeFirst();
+                FirstInstall.start(plugin, player, slug, result -> {
+                    if (result.status() == NightbreakPluginInstaller.InstallStatus.DOWNLOADED) {
+                        installed.add(name(slug));
+                        state.update(settings -> settings.set("installed." + slug, result.remoteVersion()));
+                        worldEdit |= FirstInstall.needsWorldEdit(slug);
+                    } else if (result.status() != NightbreakPluginInstaller.InstallStatus.ALREADY_INSTALLED) failed.add(name(slug));
+                    install(remaining);
+                });
+                return;
+            }
+            release();
+            boolean restart = !installed.isEmpty() || !language.isEmpty() && !language.equals("english") || !style.isEmpty();
+            summary = "§aSetup saved." + (installed.isEmpty() ? "" : " §fDownloaded " + String.join(", ", installed) + ".")
+                    + (restart ? " §fRestart when ready." : "")
+                    + (failed.isEmpty() ? "" : "\n§eCheck /nightbreak plugins for " + String.join(", ", failed) + ".");
+            if (steps.contains(Step.ACCOUNT) && !SetupContent.linked() && player.hasPermission("nightbreak.login")) {
+                position = steps.indexOf(Step.ACCOUNT);
+                render();
+            } else {
+                end(summary);
+                if (worldEdit) FirstInstall.worldEditLink(player);
+            }
+        }
+
+        void overview() {
+            actions.clear();
+            var view = plan(player);
+            SetupPage next = new SetupPage("Server", "Nightbreak plugins", "", 2);
+            if (!view.pending.isEmpty())
+                button(next, "setup", "§aFinish server setup", Material.WRITABLE_BOOK, "Resume setup", this::begin);
+            if (!view.content.isEmpty())
+                button(next, "content", "§bContent", Material.CHEST, "Manage free packs", this::content);
+            if (player.hasPermission("nightbreak.plugins"))
+                button(next, "plugins", "Plugins", Material.COMPASS, "Browse the plugin catalog", () -> run("nightbreak plugins"));
+            view.notices.forEach((label, peer) -> button(next, "notice" + next.actions.size(), "§e" + label,
+                    Material.REDSTONE_TORCH, "Review configuration", () -> {
+                        end("");
+                        peer.call(player, "notice", label);
+                    }));
+            view.manage.forEach((slug, root) -> button(next, slug, (view.updates.containsKey(slug) ? "§e" : "§f") + name(slug)
+                            + (view.updates.containsKey(slug) ? " · Update" : ""), Material.BOOK,
+                    view.updates.getOrDefault(slug, "Manage " + name(slug)), () -> run(root + " setup")));
+            view.notes.forEach((slug, notes) -> button(next, "notes" + slug, "§b" + name(slug) + " notes",
+                    Material.PAPER, "Read changes", () -> run(notes.split(" ")[0])));
+            if (next.actions.isEmpty()) end("§aNightbreak setup is complete.");
+            else show(next);
+        }
+
+        void run(String command) {
+            end("");
+            player.performCommand(command);
+        }
+
+        void content() {
+            actions.clear();
+            if (plan(player).content.isEmpty()) {
+                end("§7No content to manage here.");
+                return;
+            }
+            catalog(free -> {
+                var view = plan(player);
+                var packs = view.packs(player, free);
+                boolean linked = SetupContent.linked();
+                int count = free == null ? -1 : packs.size();
+                var next = new SetupPage(steps.isEmpty() ? "Content" : title(),
+                        linked ? "Free content" : "Easily install content",
+                        SetupCopy.content(count, linked, summary, worldEdit), 3);
+                if (!linked && player.hasPermission("nightbreak.login")) {
+                    if (!steps.isEmpty()) state.update(settings -> settings.set("accountOffered", true));
+                    button(next, "link", "§aLink free account", Material.EMERALD,
+                            SetupCopy.content(count, false, "", false), () -> {
+                                end("");
+                                NightbreakSetup.link(player, plugin, inventory);
+                            });
+                }
+                if (linked && count > 0) button(next, "packs", "§aInstall all " + count + " free pack" + (count == 1 ? "" : "s"),
+                        Material.CHEST, "Download missing free packs for the next restart", () -> {
+                            if (!reserve()) return;
+                            player.sendMessage("§6Nightbreak §8· §7Checking free packs…");
+                            catalog(latest -> {
+                                var remaining = plan(player).packs(player, latest);
+                                if (!remaining.equals(packs) || !SetupContent.linked()) {
+                                    end("§eAvailable packs changed. Review /nightbreak content.");
+                                    return;
+                                }
+                                download(new ArrayDeque<>(remaining.entrySet()), 0, count);
+                            });
+                        });
+                next.link(count == 0 || linked ? "§bBrowse content" : "§cI'll do it manually", CONTENT_URL, "Browse packs on Nightbreak.io");
+                button(next, "exit", "Finish for now", Material.OAK_DOOR, "Return with /nightbreak content", () -> end(""));
+                if (worldEdit) next.link("§bGet WorldEdit", NightbreakPluginCatalog.find("worldedit").orElseThrow().downloadPageUrl(),
+                        "BetterStructures needs WorldEdit before you restart.");
+                show(next);
+            });
+        }
+
+        void catalog(Consumer<Map<String, String>> action) {
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+                var free = SetupContent.free();
+                sync(() -> action.accept(free));
+            });
+        }
+
+        void download(Deque<Map.Entry<String, Peer>> pending, int success, int total) {
+            if (writing != this) return;
+            if (pending.isEmpty() || !SetupContent.linked()) {
+                end("§6Nightbreak §8· §f" + success + "/" + total + " free packs downloaded."
+                        + (success > 0 ? " Restart to import." : "") + (success < total ? " Review /nightbreak content." : ""));
+                return;
+            }
+            var item = pending.removeFirst();
+            Object request = item.getValue().call(player, "download", item.getKey());
+            if (request instanceof CompletableFuture<?> future) {
+                future.whenComplete((ok, error) -> sync(() ->
+                        download(pending, success + (Boolean.TRUE.equals(ok) ? 1 : 0), total)));
+            } else download(pending, success, total);
+        }
+    }
+
+    private static String name(String slug) {
+        return NightbreakPluginCatalog.find(slug).orElseThrow().displayName();
+    }
+}

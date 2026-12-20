@@ -32,7 +32,7 @@ public final class NightbreakCatalogMenu {
                 .infoButton(infoButton("&6&lPlugin catalog",
                         List.of("&7Browse the available plugins.",
                                 "&7Installed plugins can open their setup menu.",
-                                "&7Missing plugins can be downloaded in-game by supporters.")))
+                                "&7First installs of released Nightbreak plugins are free.")))
                 .packages(packages)
                 .open();
     }
@@ -258,6 +258,10 @@ public final class NightbreakCatalogMenu {
                 }
             }
 
+            if (!player.hasPermission("nightbreak.install")) {
+                Logger.sendSimpleMessage(player, "&cYou need nightbreak.install to add a plugin.");
+                return;
+            }
             NightbreakPluginInstaller.downloadPluginAsync(ownerPlugin, entry, player, null);
         }
 

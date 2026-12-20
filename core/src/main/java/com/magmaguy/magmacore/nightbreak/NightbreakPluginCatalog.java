@@ -103,7 +103,7 @@ public final class NightbreakPluginCatalog {
                 rec("libsdisguises", RelationType.RECOMMENDED, rec("packetevents", RelationType.REQUIRED)));
         recommend("betterstructures",
                 rec("worldedit", RelationType.REQUIRED),
-                rec("worldguard", RelationType.REQUIRED),
+                rec("worldguard", RelationType.ENCOURAGED),
                 rec("freeminecraftmodels", RelationType.RECOMMENDED),
                 rec("elitemobs", RelationType.RECOMMENDED),
                 rec("resourcepackmanager", RelationType.RECOMMENDED));

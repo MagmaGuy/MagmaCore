@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 import com.magmaguy.magmacore.command.CommandTreeSync;
 import com.magmaguy.magmacore.dialog.DialogManager;
 import com.magmaguy.magmacore.util.SpigotMessage;
-import com.magmaguy.magmacore.util.VersionChecker;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -335,7 +334,19 @@ public final class NightbreakChangelogManager implements Listener {
         }, delay);
     }
 
+    // A first observation is a baseline. Keep its notes available in /<plugin>changelog.
+    static String announcement(Player player) {
+        var manager = active;
+        if (manager == null || manager.closed || manager.registeredCommand == null
+                || !manager.isAdmin(player) || manager.isPermanentlyDisabled(player)) return null;
+        if ((!manager.bootstrapCurrentRelease && !manager.pendingPluginFor(player).isEmpty())
+                || manager.pendingContentFor(player).keySet().stream().anyMatch(c -> !c.bootstrapCurrentRelease))
+            return manager.commandLabel + " " + manager.pendingDigest(player);
+        return null;
+    }
+
     private void notifyIfPending(Player player) {
+        if (NightbreakSetup.participating()) return;
         if (closed || registeredCommand == null || player == null || !player.isOnline() || !isAdmin(player)
                 || isPermanentlyDisabled(player) || !hasPending(player)) return;
         String digest = pendingDigest(player);
@@ -366,7 +377,7 @@ public final class NightbreakChangelogManager implements Listener {
         }
 
         PendingView view = buildPendingView(pending, pendingContent);
-        if (VersionChecker.serverVersionOlderThan(21, 6)) {
+        if (SetupPage.inventoryClient(player)) {
             openChatFallback(player, view);
             return;
         }

@@ -142,6 +142,12 @@ public class NightbreakContentManager {
                               Player player,
                               OperationGate publicationGate,
                               Consumer<Boolean> onComplete) {
+        downloadAsync(ownerPlugin, slug, destinationFolder, player, publicationGate, null, onComplete);
+    }
+
+    static void downloadAsync(JavaPlugin ownerPlugin, String slug, File destinationFolder, Player player,
+                              OperationGate publicationGate, BooleanSupplier freeInstallAllowed,
+                              Consumer<Boolean> onComplete) {
         BooleanSupplier operationCurrent = publicationGate == null
                 ? () -> true
                 : publicationGate::isCurrent;
@@ -156,7 +162,8 @@ public class NightbreakContentManager {
             return;
         }
 
-        // First check access
+        // A setup batch requires a fresh access decision for each missing free pack.
+        if (freeInstallAllowed != null) accessCache.remove(slug);
         checkAccessAsync(ownerPlugin, slug, operationCurrent, accessInfo -> {
             if (!operationCurrent.getAsBoolean()) {
                 return;
@@ -172,6 +179,12 @@ public class NightbreakContentManager {
                         showAccessLinks(player, accessInfo);
                     }
                 }
+                onComplete.accept(false);
+                return;
+            }
+
+            if (freeInstallAllowed != null && (!freeInstallAllowed.getAsBoolean()
+                    || !"free".equals(accessInfo.accessSource))) {
                 onComplete.accept(false);
                 return;
             }

@@ -31,6 +31,7 @@ public final class NightbreakServerLink {
     private static final long MAX_LINK_MILLIS = 35L * 60L * 1000L;
     private static final long CONFIRM_MILLIS = 5L * 60L * 1000L;
     private static Session active;
+    private static long startingUntil;
     private static PendingSwitch pendingSwitch;
 
     /**
@@ -50,6 +51,17 @@ public final class NightbreakServerLink {
      */
     public static void start(JavaPlugin plugin, CommandSender requester) {
         UUID playerId = requester instanceof Player player ? player.getUniqueId() : null;
+        synchronized (LOCK) {
+            long now = System.currentTimeMillis();
+            if (now < startingUntil || active != null && active.plugin.isEnabled() && now < active.expiresAtMillis) {
+                if (active != null && java.util.Objects.equals(active.playerId, playerId))
+                    sendLink(requester, NightbreakAccount.baseUrl() + "/server/link/" + active.code, active.code,
+                            Math.max(1, Math.round((active.expiresAtMillis - now) / 60000.0)));
+                else Logger.sendSimpleMessage(requester, "&7A Nightbreak link is already in progress.");
+                return;
+            }
+            startingUntil = now + 30_000;
+        }
         JsonObject body = new JsonObject();
         body.addProperty("serverName", serverName());
         body.addProperty("pluginName", plugin.getName());
@@ -95,10 +107,12 @@ public final class NightbreakServerLink {
     }
 
     private static void applyToken(JavaPlugin plugin, CommandSender requester, String token, String accountName) {
+        if (requester instanceof Player player && !player.hasPermission("nightbreak.login")) return;
         if (NightbreakAccount.registerToken(plugin, token) == null) {
             Logger.sendSimpleMessage(requester, "&cThe link was approved, but the token could not be saved. Check the console for errors.");
             return;
         }
+        if (requester instanceof Player player && NightbreakSetup.linked(player)) return;
         NightbreakCatalogMenu.sendLoginSuccess(requester, plugin, accountName);
         Logger.sendSimpleMessage(requester, "&7Not your account? Run &a/nightbreaklogout&7 to disconnect it.");
         if (requester instanceof Player) {
@@ -108,6 +122,7 @@ public final class NightbreakServerLink {
     }
 
     private static void onStarted(JavaPlugin plugin, UUID playerId, NightbreakAccount.JsonResponse response) {
+        synchronized (LOCK) { startingUntil = 0; }
         CommandSender requester = requester(playerId);
         JsonObject body = response.body();
         String rawCode = string(body, "code");
@@ -134,9 +149,6 @@ public final class NightbreakServerLink {
 
         long minutes = Math.max(1, Math.round((expiresAtMillis - System.currentTimeMillis()) / 60000.0));
         sendLink(requester, linkUrl, code, minutes);
-        if (requester instanceof Player player) {
-            Logger.info(player.getName() + " started a Nightbreak server link with code " + code + ".");
-        }
         session.schedulePoll();
     }
 

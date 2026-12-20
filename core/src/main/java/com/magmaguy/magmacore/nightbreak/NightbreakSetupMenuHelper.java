@@ -1,6 +1,5 @@
 package com.magmaguy.magmacore.nightbreak;
 
-import com.magmaguy.magmacore.MagmaCore;
 import com.magmaguy.magmacore.menus.ContentPackage;
 import com.magmaguy.magmacore.menus.NightbreakSetupIcons;
 import com.magmaguy.magmacore.util.ChatColorConverter;
@@ -218,22 +217,9 @@ public final class NightbreakSetupMenuHelper {
         Logger.sendSimpleMessage(player, "&8&m-----------------------------------------------------");
         Logger.sendSimpleMessage(player, "&a" + spec.pluginDisplayName() + " setup is now marked as complete.");
         boolean connected = NightbreakAccount.hasToken();
-        // Starting the link here saves the admin a click: the approval link arrives right below.
-        boolean startLink = !connected
-                && player.hasPermission("nightbreak.login")
-                && MagmaCore.getInstance() != null;
-        if (!connected) {
-            Logger.sendSimpleMessage(player, "&7Connect this server so " + spec.pluginDisplayName() + " can install content and download plugin updates from in-game.");
-            if (startLink) {
-                Logger.sendSimpleMessage(player, "&7Step 1: open the link below and approve this server.");
-            } else {
-                sendLinkCommand(player, "&7Step 1: link this server with ");
-            }
-        }
+        if (!connected) sendLinkCommand(player, "&7Optional account linking: ");
         player.spigot().sendMessage(
-                SpigotMessage.simpleMessage(connected
-                        ? "&7Open the setup menu with "
-                        : "&7Step 2: open the setup menu with "),
+                SpigotMessage.simpleMessage("&7Open the setup menu with "),
                 SpigotMessage.commandHoverMessage("&a" + spec.setupCommand(),
                         "&7Click to open the " + spec.pluginDisplayName() + " setup menu.",
                         spec.setupCommand()));
@@ -249,9 +235,6 @@ public final class NightbreakSetupMenuHelper {
             Logger.sendSimpleMessage(player, note);
         }
         Logger.sendSimpleMessage(player, "&8&m-----------------------------------------------------");
-        if (startLink) {
-            NightbreakServerLink.start(MagmaCore.getInstance().getRequestingPlugin(), player);
-        }
     }
 
     public static void sendManualDownloadMessage(CommandSender sender,

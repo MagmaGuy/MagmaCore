@@ -1,0 +1,110 @@
+package com.magmaguy.magmacore.nightbreak;
+
+import org.bukkit.Bukkit;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+
+import java.util.*;
+
+import static com.magmaguy.magmacore.nightbreak.NightbreakSetup.Peer;
+
+/** A permission-filtered snapshot. Source plugins suggest targets, never other suggestions recursively. */
+final class SetupPlan {
+    final List<Peer> pending = new ArrayList<>();
+    final List<Peer> languages = new ArrayList<>();
+    final List<Peer> content = new ArrayList<>();
+    final Map<String, String> manage = new LinkedHashMap<>();
+    final Map<String, Peer> notices = new LinkedHashMap<>();
+    final Map<String, String> notes = new LinkedHashMap<>();
+    final Map<String, String> updates = new LinkedHashMap<>();
+    final Map<String, Set<String>> suggestions = new TreeMap<>(Comparator.comparingInt(SetupPlan::priority)
+            .thenComparing(Comparator.naturalOrder()));
+    final String revision;
+    final String language;
+    final boolean account;
+    final boolean style;
+
+    SetupPlan(Player player, YamlConfiguration state) {
+        var stamp = new StringBuilder();
+        boolean requestStyle = false;
+        String saved = state.getString("language", "");
+        language = SetupCopy.LANGUAGES.containsKey(saved) ? saved : "";
+        for (Peer peer : NightbreakSetup.peers()) {
+            var view = peer.view(player);
+            String slug = peer.slug();
+            stamp.append(slug).append(view.get("generation"));
+            if (view.containsKey("pending")) {
+                pending.add(peer);
+                requestStyle |= slug.equals("elitemobs");
+                if (view.containsKey("language")) languages.add(peer);
+                stamp.append("+").append(view.get("language"));
+            }
+            if (view.containsKey("manage")) manage.put(slug, view.get("manage"));
+            if (view.containsKey("content")) content.add(peer);
+            view.forEach((key, label) -> {
+                if (key.startsWith("notice.")) notices.put(label, peer);
+            });
+            if (view.containsKey("notes")) notes.put(slug, view.get("notes"));
+            if (view.containsKey("version") || view.containsKey("updates")) {
+                String description = view.containsKey("version") ? "Plugin " + view.get("version") : "";
+                if (view.containsKey("updates")) description += "  " + view.get("updates") + " pack update(s)";
+                updates.put(slug, description.trim());
+            }
+            if (player.hasPermission("nightbreak.install")) view.forEach((key, source) -> {
+                if (!key.startsWith("suggest.")) return;
+                String target = key.substring(8);
+                if (NightbreakPluginCatalog.find(target).filter(NightbreakPluginCatalog::isInstalled).isPresent()
+                        || state.getBoolean("declined." + target)) return;
+                if (target.equals("resourcepackmanager") && existingPackRoute()) return;
+                suggestions.computeIfAbsent(target, ignored -> new LinkedHashSet<>()).add(source);
+            });
+        }
+        style = requestStyle;
+        account = !content.isEmpty() && player.hasPermission("nightbreak.login")
+                && !SetupContent.linked() && !state.getBoolean("accountOffered");
+        revision = stamp.append(language).append(suggestions).append(account).toString();
+    }
+
+    private static boolean existingPackRoute() {
+        String pack = Bukkit.getServer().getResourcePack();
+        return pack != null && !pack.isBlank() || List.of("ItemsAdder", "Oraxen", "Nexo", "ForceResourcepacks")
+                .stream().anyMatch(Bukkit.getPluginManager()::isPluginEnabled);
+    }
+
+    private static int priority(String slug) {
+        return switch (slug) {
+            case "freeminecraftmodels" -> 0;
+            case "resourcepackmanager" -> 1;
+            case "betterstructures" -> 2;
+            default -> 3;
+        };
+    }
+
+    String benefit(String slug) {
+        return switch (slug) {
+            case "freeminecraftmodels" -> suggestions.get(slug).contains("EliteMobs")
+                    ? "Free 3D models and the mage class" : "Free 3D models";
+            case "resourcepackmanager" -> "Automatic pack merging & delivery";
+            case "betterstructures" -> "Elite boss shrines (free content pack)";
+            case "elitemobs" -> "Elite bosses, dungeons and loot";
+            default -> String.join(", ", suggestions.get(slug));
+        };
+    }
+
+    Map<String, Peer> packs(Player player, Map<String, String> free) {
+        var result = new LinkedHashMap<String, Peer>();
+        if (free == null) return result;
+        for (Peer peer : content) {
+            if (!(peer.call(player, "missing") instanceof Set<?> slugs)) continue;
+            for (Object value : slugs) {
+                if (value instanceof String slug && peer.slug().equals(free.get(slug))) result.put(slug, peer);
+            }
+        }
+        return result;
+    }
+
+    String digest() {
+        String actions = notes.toString() + updates + notices.keySet();
+        return UUID.nameUUIDFromBytes(actions.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+}
