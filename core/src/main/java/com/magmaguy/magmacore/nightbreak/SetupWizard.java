@@ -263,7 +263,6 @@ final class SetupWizard implements Listener {
         String language;
         String summary = "";
         boolean worldEdit;
-        boolean confirming;
 
         Session(Player player, boolean inventory, SetupPlan initial) {
             this.player = player;
@@ -357,8 +356,9 @@ final class SetupWizard implements Listener {
                     if (initial.style) steps.add(Step.STYLE);
                     for (String slug : initial.suggestions.keySet()) if (missing.contains(slug)) targets.add(slug);
                     selected.addAll(targets);
-                    if (!targets.isEmpty()) steps.add(Step.PLUGINS);
-                    if (steps.isEmpty()) steps.add(Step.CONFIRM);
+                    // Install and Skip both save. Without recommendations, give Save its own
+                    // step so it cannot shadow the account page after the settings are written.
+                    steps.add(targets.isEmpty() ? Step.CONFIRM : Step.PLUGINS);
                     if (initial.account) steps.add(Step.ACCOUNT);
                     render();
                 });
@@ -388,10 +388,11 @@ final class SetupWizard implements Listener {
         void render() {
             actions.clear();
             SetupPage next;
-            if (confirming || steps.get(position) == Step.CONFIRM) {
-                next = new SetupPage(title(), "Save server setup", selection(), 2);
-                button(next, "save", "§aSave setup", Material.LIME_DYE, selection(), this::commit);
-            } else switch (steps.get(position)) {
+            switch (steps.get(position)) {
+                case CONFIRM -> {
+                    next = new SetupPage(title(), "Save server setup", selection(), 2);
+                    button(next, "save", "§aSave setup", Material.LIME_DYE, selection(), this::commit);
+                }
                 case LANGUAGE -> {
                     next = new SetupPage(title(), "Choose a language for Nightbreak plugins", "", 3);
                     SetupCopy.LANGUAGES.forEach((key, option) ->
@@ -429,17 +430,15 @@ final class SetupWizard implements Listener {
                 }
                 default -> throw new IllegalStateException();
             }
-            if (confirming || position > 0) button(next, "back", "Back", Material.ARROW, "Keep my choices", () -> {
-                if (confirming) confirming = false;
-                else position--;
+            if (position > 0) button(next, "back", "Back", Material.ARROW, "Keep my choices", () -> {
+                position--;
                 render();
             });
             show(next);
         }
 
         void advance() {
-            if (position + 1 >= steps.size() || steps.get(position + 1) == Step.ACCOUNT) confirming = true;
-            else position++;
+            position++;
             render();
         }
 

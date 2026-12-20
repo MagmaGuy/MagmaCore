@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.magmaguy.magmacore.MagmaCore;
 import com.magmaguy.magmacore.util.minimessage.MiniMessageParser;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -12,6 +13,7 @@ import org.bukkit.inventory.ItemStack;
 import net.md_5.bungee.chat.ComponentSerializer;
 
 import java.util.*;
+import java.util.function.BiConsumer;
 
 /**
  * Provides a fluent builder API for constructing Minecraft dialog JSON definitions
@@ -20,8 +22,8 @@ import java.util.*;
  * Minecraft Wiki, allowing plugins or mods to assemble complex dialog
  * definitions without manually crafting JSON.  Once built, the resulting
  * {@link JsonObject} can be serialized and passed to
- * {@code player.performCommand("dialog show @s " + jsonString)} to display
- * the dialog.  See the Minecraft Wiki for a full description of each field
+ * the server's dialog codec for delivery to one player. See the Minecraft
+ * Wiki for a full description of each field
  * and default value.
  */
 public class DialogManager {
@@ -1678,20 +1680,48 @@ public class DialogManager {
         }
     }
 
+    // Resolve only the small version-specific sender. Some plugins use dialogs
+    // without enabling the entity adapter and its packet listeners.
+    private static class NativeDialogs {
+        static final BiConsumer<Player, JsonObject> sender = resolve();
+
+        @SuppressWarnings("unchecked")
+        private static BiConsumer<Player, JsonObject> resolve() {
+            if (MagmaCore.getInstance() == null) return null;
+            var plugin = MagmaCore.getInstance().getRequestingPlugin();
+            try {
+                var manager = Class.forName("com.magmaguy.easyminecraftgoals.NMSManager");
+                var pkg = manager.getMethod("adapterPackage", org.bukkit.plugin.Plugin.class).invoke(null, plugin);
+                if (pkg == null) return null;
+                return (BiConsumer<Player, JsonObject>) Class.forName(pkg + ".DialogSender")
+                        .getDeclaredConstructor().newInstance();
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                plugin.getLogger().warning("Using vanilla dialog commands on this server: " + unavailable);
+                return null;
+            }
+        }
+    }
+
     public static void sendDialog(Player player, DialogBuilder builder) {
         sendDialog(player, builder, null);
     }
 
     public static void sendDialog(Player player, DialogBuilder builder, Object owner) {
         dialogOwners.remove(player);
-        if (Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "minecraft:dialog show " + player.getName() + " " + builder.build())
-                && owner != null) dialogOwners.put(player, owner);
+        var json = builder.build();
+        if (NativeDialogs.sender != null) {
+            NativeDialogs.sender.accept(player, json);
+        } else if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "minecraft:dialog show " + player.getName() + " " + json)) {
+            return;
+        }
+        if (owner != null) dialogOwners.put(player, owner);
     }
 
     public static void clearOwnedDialog(Player player, Object owner) {
         if (owner == null || dialogOwners.get(player) != owner) return;
-        if (Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "minecraft:dialog clear " + player.getName()))
-            dialogOwners.remove(player, owner);
+        if (NativeDialogs.sender != null) NativeDialogs.sender.accept(player, null);
+        else if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "minecraft:dialog clear " + player.getName())) return;
+        dialogOwners.remove(player, owner);
     }
 
     public static void forgetDialogOwner(Player player, Object owner) {
