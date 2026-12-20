@@ -39,32 +39,32 @@ public record NightbreakChangelogMessages(
 
     public NightbreakChangelogMessages {
         prefix = valueOrDefault(prefix, "§8[§6$plugin§8] §f");
-        pendingNotice = valueOrDefault(pendingNotice, "$prefix§eNew update notes are waiting. ");
+        pendingNotice = valueOrDefault(pendingNotice, "$prefix§eNew changelogs are available. ");
         viewButton = valueOrDefault(viewButton, "§a§l[VIEW CHANGELOG]");
         viewHover = valueOrDefault(viewHover, "§7See what changed since your last review");
         noUnread = valueOrDefault(noUnread, "$prefix§7There are no unread changelogs.");
-        dialogTitle = valueOrDefault(dialogTitle, "§6§l$plugin Update Notes");
+        dialogTitle = valueOrDefault(dialogTitle, "§6§l$plugin Changelogs");
         dialogExternalTitle = valueOrDefault(dialogExternalTitle, "$plugin Changelog");
         omittedDialog = valueOrDefault(omittedDialog,
                 "§7$count older tracked release(s) were omitted to keep this digest readable.");
         releaseHeader = valueOrDefault(releaseHeader, "$component $version\n");
-        dismissButton = valueOrDefault(dismissButton, "§aDismiss These Updates");
-        disableButton = valueOrDefault(disableButton, "§8Never Show Changelogs");
+        dismissButton = valueOrDefault(dismissButton, "§aMark as read");
+        disableButton = valueOrDefault(disableButton, "§cMute this plugin's changelogs");
         disableTooltip = valueOrDefault(disableTooltip,
-                "§7Permanently hide update-note reminders for this plugin");
+                "§7Permanently hide changelog reminders for this plugin");
         chatHeader = valueOrDefault(chatHeader,
-                "§8§m---------------- §6§l$plugin Update Notes §8§m----------------");
+                "§8§m---------------- §6§l$plugin Changelogs §8§m----------------");
         omittedChat = valueOrDefault(omittedChat,
                 "§7$count older release(s) were omitted from this digest.");
         chatInstructions = valueOrDefault(chatInstructions,
-                "§7Use §f/$command dismiss §7to dismiss these notes, or §f/$command disable §7to permanently hide reminders.");
+                "§7Use §f/$command dismiss §7to mark these changelogs as read, or §f/$command disable §7to permanently mute this plugin's changelogs.");
         dismissedPage = valueOrDefault(dismissedPage,
-                "$prefix§7These update notes were dismissed. Older notes remain. ");
+                "$prefix§7Changelogs marked as read. Older changelogs remain. ");
         viewNextButton = valueOrDefault(viewNextButton, "§a§l[VIEW NEXT]");
         viewNextHover = valueOrDefault(viewNextHover,
-                "§7Open the next page of unread update notes");
+                "§7Open the next page of unread changelogs");
         dismissedAll = valueOrDefault(dismissedAll,
-                "$prefix§7The currently available update notes were dismissed.");
+                "$prefix§7All changelogs marked as read.");
         disabled = valueOrDefault(disabled,
                 "$prefix§7Changelog reminders have been permanently disabled for you.");
         unavailable = valueOrDefault(unavailable,

@@ -8,6 +8,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.inventory.*;
+import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.time.Duration;
@@ -38,24 +39,53 @@ final class SetupWizard implements Listener {
 
     boolean invite(Player player) {
         var settings = state.read();
-        if (settings.getLong("later") > System.currentTimeMillis() || sessions.containsKey(player.getUniqueId())) return false;
         var plan = new SetupPlan(player, settings);
-        boolean fresh = !plan.pending.isEmpty();
-        String key = "announced." + player.getUniqueId();
-        if (!fresh && (plan.notes.isEmpty() && plan.updates.isEmpty() && plan.notices.isEmpty() || plan.digest().equals(settings.getString(key))))
-            return false;
-        String action = fresh ? "/nightbreak setup" : "/nightbreak";
-        String message = fresh ? "Finish server setup" : plan.notices.isEmpty()
-                ? "Updates and release notes" : "Server configuration needs attention";
-        if (SetupPage.inventoryClient(player)) {
-            player.sendMessage("§6Nightbreak §8· §f" + message + " §a" + action + (fresh ? " inventory §7· /nightbreak later" : ""));
-        } else {
-            player.spigot().sendMessage(SpigotMessage.simpleMessage("&6Nightbreak &8· &f" + message + " "),
-                    SpigotMessage.commandHoverMessage(fresh ? "&a[Set up]" : "&b[Review]", "&7" + action, action),
-                    SpigotMessage.commandHoverMessage(" &7[Later]", "&7Remind me in seven days", "/nightbreak later"));
+        // A monitor can finish minutes after the setup invite. Only deduplicate updates within this login.
+        if (!plan.updates.isEmpty() && !player.hasMetadata(NightbreakSetup.UPDATES_SHOWN)) {
+            prompt(player, "Updates available", "Review", "/nightbreak updates");
+            player.setMetadata(NightbreakSetup.UPDATES_SHOWN, new FixedMetadataValue(plugin, true));
         }
-        if (!fresh) state.update(s -> s.set(key, plan.digest()));
-        return true;
+        if (player.hasMetadata(NightbreakSetup.INVITED) || sessions.containsKey(player.getUniqueId())) return false;
+        if (!plan.pending.isEmpty() && settings.getLong("later") <= System.currentTimeMillis()) {
+            prompt(player, "Finish server setup", "Set up", "/nightbreak setup",
+                    "Later", "Remind me in seven days", "/nightbreak later");
+            return true;
+        }
+        String noticeKey = "announcedNotices." + player.getUniqueId();
+        String changelogKey = "announcedChangelogs." + player.getUniqueId();
+        String notices = plan.notices.isEmpty() ? null : digest(plan.notices.keySet());
+        String changelogs = plan.changelogsMuted || plan.changelogs.isEmpty() ? null : digest(plan.changelogs);
+        boolean needsAttention = notices != null && !notices.equals(settings.getString(noticeKey));
+        boolean unread = changelogs != null && !changelogs.equals(settings.getString(changelogKey));
+        if (needsAttention) prompt(player, "Server configuration needs attention", "Review", "/nightbreak");
+        if (unread) prompt(player, "Changelogs", "Read", "/nightbreak changelogs",
+                "Never show again", "Turn off your changelog reminders for all plugins permanently", "/nightbreak changelogs off");
+        if (needsAttention || unread) state.update(s -> {
+            if (needsAttention) s.set(noticeKey, notices);
+            if (unread) s.set(changelogKey, changelogs);
+        });
+        return needsAttention || unread;
+    }
+
+    private static String digest(Object value) {
+        return UUID.nameUUIDFromBytes(value.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+
+    private static void prompt(Player player, String message, String label, String action) {
+        prompt(player, message, label, action, null, null, null);
+    }
+
+    private static void prompt(Player player, String message, String label, String action,
+                               String option, String hover, String command) {
+        if (SetupPage.inventoryClient(player)) {
+            player.sendMessage("§6Nightbreak §8· §f" + message + " §a" + action
+                    + (command == null ? "" : " §7· " + option + " " + command));
+            return;
+        }
+        var line = SpigotMessage.simpleMessage("&6Nightbreak &8· &f" + message + " ");
+        line.addExtra(SpigotMessage.commandHoverMessage("&b[" + label + "]", "&7" + action, action));
+        if (command != null) line.addExtra(SpigotMessage.commandHoverMessage(" &7[" + option + "]", "&7" + hover, command));
+        player.spigot().sendMessage(line);
     }
 
     void command(Player player, List<String> args) {
@@ -67,22 +97,28 @@ final class SetupWizard implements Listener {
             return;
         }
         var plan = plan(player);
-        if (plan.pending.isEmpty() && plan.manage.isEmpty() && plan.notes.isEmpty() && plan.notices.isEmpty() && plan.content.isEmpty()
+        if (plan.pending.isEmpty() && plan.manage.isEmpty() && plan.changelogs.isEmpty() && plan.notices.isEmpty() && plan.content.isEmpty()
                 && !player.hasPermission("nightbreak.plugins")) {
             player.sendMessage("§cYou don't have permission to configure Nightbreak plugins.");
             return;
         }
         if (verb.equals("later")) {
-            if (plan.pending.isEmpty() && plan.notes.isEmpty() && plan.updates.isEmpty() && plan.notices.isEmpty()) return;
-            state.update(s -> {
-                s.set("later", System.currentTimeMillis() + Duration.ofDays(7).toMillis());
-                s.set("announced." + player.getUniqueId(), null);
-            });
-            player.sendMessage("§7Nightbreak reminders paused for a week. Resume with §f/nightbreak setup§7.");
+            if (plan.pending.isEmpty()) {
+                player.sendMessage("§7First-time setup is already complete.");
+                return;
+            }
+            state.update(s -> s.set("later", System.currentTimeMillis() + Duration.ofDays(7).toMillis()));
+            player.sendMessage("§7First-time setup reminders paused for a week. Resume with §f/nightbreak setup§7.");
             return;
         }
-        if (!List.of("", "setup", "content").contains(verb)) {
-            player.sendMessage("§7/nightbreak setup [inventory]  ·  /nightbreak plugins");
+        if (verb.equals("changelogs") && args.size() > 1 && !args.get(1).equalsIgnoreCase("inventory")) {
+            if (args.size() == 2 && (args.get(1).equalsIgnoreCase("off") || args.get(1).equalsIgnoreCase("on")))
+                setChangelogReminders(player, args.get(1).equalsIgnoreCase("on"));
+            else player.sendMessage("§7/nightbreak changelogs [on|off|inventory]");
+            return;
+        }
+        if (!List.of("", "setup", "content", "updates", "changelogs").contains(verb)) {
+            player.sendMessage("§7/nightbreak [setup|updates|changelogs|plugins]");
             return;
         }
         if (writing != null && System.currentTimeMillis() < busyUntil) {
@@ -95,7 +131,15 @@ final class SetupWizard implements Listener {
         sessions.put(player.getUniqueId(), session);
         if (verb.isEmpty()) session.overview();
         else if (verb.equals("content")) session.setup();
+        else if (verb.equals("updates")) session.updates();
+        else if (verb.equals("changelogs")) session.changelogs();
         else session.begin();
+    }
+
+    private void setChangelogReminders(Player player, boolean enabled) {
+        state.update(s -> s.set(SetupPlan.changelogPreference(player), enabled ? null : true));
+        player.sendMessage(enabled ? "§aChangelog reminders are back on for you."
+                : "§7Changelog reminders are off for you across all plugins. Turn them back on with §f/nightbreak changelogs on§7.");
     }
 
     void forget(Player player) {
@@ -442,8 +486,10 @@ final class SetupWizard implements Listener {
                 button(next, "setupPlugins", "Setup" + (packs > 0 ? " §b(" + missingLabel(packs) + ")" : ""),
                         Material.COMPARATOR, "Open plugin settings and content packs", this::setup);
             }
-            if (!view.updates.isEmpty() || !view.notes.isEmpty())
-                button(next, "updates", "§eUpdates & release notes", Material.PAPER, "Review updates and changes", this::updates);
+            if (!view.updates.isEmpty())
+                button(next, "updates", "§eUpdates", Material.CLOCK, "Review plugin and pack updates", this::updates);
+            if (!view.changelogsMuted && !view.changelogs.isEmpty())
+                button(next, "changelogs", "§bChangelogs", Material.WRITTEN_BOOK, "Read changelogs or turn off reminders", this::changelogs);
             if (player.hasPermission("nightbreak.plugins"))
                 button(next, "plugins", "§bSee all of MagmaGuy's plugins", Material.COMPASS,
                         "Find more plugins and install them for free", () -> run("nightbreak plugins"));
@@ -493,11 +539,26 @@ final class SetupWizard implements Listener {
         void updates() {
             actions.clear();
             var view = snapshot();
-            var next = new SetupPage("Updates", "Updates & release notes", "", 1);
+            var next = new SetupPage("Updates", view.updates.isEmpty() ? "No updates available" : "Available updates", "", 1);
             view.updates.forEach((slug, description) -> button(next, slug, "§e" + name(slug) + " · Update",
                     Material.BOOK, description, () -> run(view.manage.get(slug) + " setup")));
-            view.notes.forEach((slug, notes) -> button(next, "notes" + slug, "§b" + name(slug) + " notes",
-                    Material.PAPER, "Read changes", () -> run(notes.split(" ")[0])));
+            button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
+            show(next);
+        }
+
+        void changelogs() {
+            actions.clear();
+            var view = snapshot();
+            var next = new SetupPage("Changelogs", view.changelogs.isEmpty() ? "No new changelogs" : "New changelogs",
+                    view.changelogsMuted ? "Changelog reminders are off for you." : "", 1);
+            view.changelogs.forEach((slug, notes) -> button(next, slug, name(slug),
+                    Material.PAPER, "Read changelogs", () -> run(notes.split(" ")[0])));
+            button(next, "reminders", view.changelogsMuted ? "§aTurn on changelog reminders" : "§cNever show changelogs again",
+                    view.changelogsMuted ? Material.BELL : Material.GRAY_DYE,
+                    "Only affects your changelog reminders across all plugins.", () -> {
+                        setChangelogReminders(player, view.changelogsMuted);
+                        overview();
+                    });
             button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
             show(next);
         }

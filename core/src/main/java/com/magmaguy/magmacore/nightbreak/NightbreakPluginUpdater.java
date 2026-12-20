@@ -318,7 +318,9 @@ public final class NightbreakPluginUpdater {
         int taskId = Bukkit.getScheduler().scheduleSyncRepeatingTask(plugin,
                 () -> {
                     if (isCurrentGeneration(plugin, generation)) {
-                        refreshPluginUpdateCheckAsync(plugin, spec, null);
+                        refreshPluginUpdateCheckAsync(plugin, spec, result -> {
+                            if (result.updateAvailable() && NightbreakSetup.participating()) NightbreakSetup.refreshNotices();
+                        });
                     }
                 },
                 initialRefreshDelayTicks(plugin, spec),

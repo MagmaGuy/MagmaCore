@@ -26,7 +26,8 @@ import java.util.function.*;
  */
 public final class NightbreakSetup implements Listener, BiFunction<Player, List<String>, Object> {
     private static final String PROTOCOL = "nightbreak.setup.v1";
-    private static final String INVITED = PROTOCOL + ".invited";
+    static final String INVITED = PROTOCOL + ".invited";
+    static final String UPDATES_SHOWN = PROTOCOL + ".updatesShown";
     private static NightbreakSetup local;
     private final JavaPlugin plugin;
     private final String slug;
@@ -310,13 +311,15 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
     @EventHandler
     public void quit(PlayerQuitEvent event) {
         event.getPlayer().removeMetadata(INVITED, plugin);
+        event.getPlayer().removeMetadata(UPDATES_SHOWN, plugin);
         event.getPlayer().removeMetadata(LINK, plugin);
         wizard.forget(event.getPlayer());
     }
 
     private void schedule(Player player, int elapsed) {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (local != this || !player.isOnline() || player.hasMetadata(INVITED) || !presenting(wizard)) return;
+            if (local != this || !player.isOnline() || !presenting(wizard)) return;
+            if (player.hasMetadata(INVITED) && player.hasMetadata(UPDATES_SHOWN)) return;
             if (elapsed < 200 && Arrays.stream(Bukkit.getPluginManager().getPlugins())
                     .anyMatch(p -> NightbreakPluginInstaller.released(p.getName().toLowerCase(Locale.ROOT))
                             && PluginInitializationManager.getState(p.getName()) == PluginInitializationState.INITIALIZING)) {

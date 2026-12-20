@@ -389,9 +389,9 @@ public final class NightbreakChangelogManager implements Listener {
                 .afterAction(DialogManager.AfterAction.CLOSE)
                 .canCloseWithEscape(true);
         if (view.omitted > 0) dialog.addBody(DialogManager.PlainMessageBody.of(
-                format(messages.omittedDialog(), "$count", Integer.toString(view.omitted))).width(420));
+                format(messages.omittedDialog(), "$count", Integer.toString(view.omitted))).width(276));
         for (RenderedRelease release : view.releases)
-            dialog.addBody(DialogManager.PlainMessageBody.of(releaseBody(release)).width(420));
+            dialog.addBody(DialogManager.PlainMessageBody.of(releaseBody(release)).width(276));
         dialog.addAction(DialogManager.ActionButton.of(format(messages.dismissButton()),
                 new DialogManager.RunCommandAction("/" + commandLabel + " dismiss")).width(205));
         dialog.addAction(DialogManager.ActionButton.of(format(messages.disableButton()),

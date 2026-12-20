@@ -15,7 +15,8 @@ final class SetupPlan {
     final List<Peer> content = new ArrayList<>();
     final Map<String, String> manage = new LinkedHashMap<>();
     final Map<String, Peer> notices = new LinkedHashMap<>();
-    final Map<String, String> notes = new LinkedHashMap<>();
+    final Map<String, String> changelogs = new LinkedHashMap<>();
+    final boolean changelogsMuted;
     final Map<String, String> updates = new LinkedHashMap<>();
     final Map<String, Set<String>> suggestions = new TreeMap<>(Comparator.comparingInt(SetupPlan::priority)
             .thenComparing(Comparator.naturalOrder()));
@@ -26,6 +27,7 @@ final class SetupPlan {
     final boolean style;
 
     SetupPlan(Player player, YamlConfiguration state) {
+        changelogsMuted = state.getBoolean(changelogPreference(player));
         var stamp = new StringBuilder();
         boolean requestStyle = false;
         String saved = state.getString("language", "");
@@ -45,7 +47,7 @@ final class SetupPlan {
             view.forEach((key, label) -> {
                 if (key.startsWith("notice.")) notices.put(label, peer);
             });
-            if (view.containsKey("notes")) notes.put(slug, view.get("notes"));
+            if (view.containsKey("notes")) changelogs.put(slug, view.get("notes"));
             if (view.containsKey("version") || view.containsKey("updates")) {
                 String description = view.containsKey("version") ? "Plugin " + view.get("version") : "";
                 if (view.containsKey("updates")) description += "  " + view.get("updates") + " pack update(s)";
@@ -125,8 +127,7 @@ final class SetupPlan {
         return NightbreakPluginCatalog.contentUrl(content.stream().map(Peer::slug).toList());
     }
 
-    String digest() {
-        String actions = notes.toString() + updates + notices.keySet();
-        return UUID.nameUUIDFromBytes(actions.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    static String changelogPreference(Player player) {
+        return "muteChangelogs." + player.getUniqueId();
     }
 }
