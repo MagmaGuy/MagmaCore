@@ -449,7 +449,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
                 yield versions;
             }
             case "stageUpdate" -> player.isOnline() && player.hasPermission(spec.adminPermission())
-                    ? NightbreakPluginUpdater.stageUpdate(plugin, spec, request.get(1)) : null;
+                    ? NightbreakPluginUpdater.stageUpdate(plugin, spec, request.get(1), player) : null;
             case "updateMode" -> NightbreakPluginHotSwap.applyMode(plugin);
             case "applyUpdate" -> player.isOnline() && player.hasPermission(spec.adminPermission())
                     ? (Function<Runnable, String>) next -> NightbreakPluginHotSwap.applyBatchUpdate(plugin, request.get(1), next)

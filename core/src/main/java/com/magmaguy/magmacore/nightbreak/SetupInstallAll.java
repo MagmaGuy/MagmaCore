@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
 
 import static com.magmaguy.magmacore.nightbreak.NightbreakSetup.Peer;
 
@@ -131,7 +132,7 @@ final class SetupInstallAll {
         Pack pack = pending.removeFirst();
         Object request = pack.peer.call(player, "download", pack.slug, pack.entry.fileName());
         if (request instanceof CompletableFuture<?> future) {
-            future.whenComplete((file, failure) -> session.sync(() -> {
+            future.orTimeout(2, TimeUnit.MINUTES).whenComplete((file, failure) -> session.sync(() -> {
                 if (file instanceof String filename) imports.add(pack.peer.slug(), pack.slug, filename);
                 download(pending, imports);
             }));

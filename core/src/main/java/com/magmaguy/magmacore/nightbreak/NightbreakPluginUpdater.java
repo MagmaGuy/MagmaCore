@@ -467,15 +467,18 @@ public final class NightbreakPluginUpdater {
         downloadPluginUpdateAsync(plugin, spec, sender, skipIfAlreadyStaged, reportUpToDate, callback, null);
     }
 
-    private record BatchRequest(String version, NightbreakAccount account, CompletableFuture<String> result) {
+    private record BatchRequest(String version, NightbreakAccount account, Player player,
+                                CompletableFuture<String> result, CompletableFuture<Boolean> authorized) {
         boolean current() {
             return !result.isDone() && account != null && account == NightbreakAccount.getInstance();
         }
     }
 
     // The setup coordinator owns activation and sends a single result for the entire batch.
-    static CompletableFuture<String> stageUpdate(JavaPlugin plugin, NightbreakPluginSpec spec, String version) {
-        var batch = new BatchRequest(version, NightbreakAccount.getInstance(), new CompletableFuture<>());
+    static CompletableFuture<String> stageUpdate(JavaPlugin plugin, NightbreakPluginSpec spec, String version, Player player) {
+        var batch = new BatchRequest(version, NightbreakAccount.getInstance(), player,
+                new CompletableFuture<>(), new CompletableFuture<>());
+        batch.result().whenComplete((ignored, failure) -> batch.authorized().complete(false));
         downloadPluginUpdateAsync(plugin, spec, null, true, false, null, batch);
         return batch.result();
     }
@@ -490,7 +493,11 @@ public final class NightbreakPluginUpdater {
             return;
         }
         // Shutdown can cancel a queued task before its body gets a chance to run.
-        if (batch != null) work.completion().thenRun(() -> batch.result().complete(DownloadStatus.DOWNLOAD_FAILED.name()));
+        if (batch != null) {
+            work.completion().thenRun(() -> batch.result().complete(DownloadStatus.DOWNLOAD_FAILED.name()));
+            // The server thread may be shutting down and waiting for this worker to exit.
+            work.cancellationRequested().thenRun(() -> batch.authorized().complete(false));
+        }
         try {
             var task = Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
                 if (!work.start()) return;
@@ -700,6 +707,21 @@ public final class NightbreakPluginUpdater {
                     jarValidation.detail());
         }
 
+        // Permission may have changed during the HTTP transfer. Ask Bukkit before taking
+        // the lifecycle lock, keeping the jar move and update listeners on the worker.
+        if (batch != null) {
+            try {
+                Bukkit.getScheduler().runTask(plugin, () -> batch.authorized().complete(batch.current()
+                        && batch.player().isOnline() && batch.player().hasPermission(spec.adminPermission())));
+            } catch (RuntimeException stopped) {
+                batch.authorized().complete(false);
+            }
+            if (!batch.authorized().completeOnTimeout(false, 10, java.util.concurrent.TimeUnit.SECONDS).join()) {
+                tempFile.delete();
+                return new PluginUpdateDownload(DownloadStatus.DOWNLOAD_FAILED, localVersion, remoteVersion,
+                        downloadPageUrl, null, "Could not confirm permission to stage the plugin update.");
+            }
+        }
         synchronized (PLUGIN_LIFECYCLE_LOCK) {
             if (currentGenerationLocked(plugin) != generation || batch != null && !batch.current()) {
                 tempFile.delete();

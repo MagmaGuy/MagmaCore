@@ -32,7 +32,7 @@ final class SetupDownloads {
 
     void installs(String owner, Set<String> filter, Runnable render) {
         if (owner != null) collectUpdates(owner, filter);
-        session.downloadCatalog(catalog -> {
+        session.downloadCatalog(filter == null ? Set.of() : filter, catalog -> {
             if (catalog == null) {
                 if (owner == null) render.run();
                 else session.end("§eCouldn't load the pack list. Try /nb setup again.");
@@ -67,7 +67,7 @@ final class SetupDownloads {
         jars.forEach(id -> checks.add(new Key(id, true)));
         updates.forEach(id -> checks.add(new Key(id, false)));
         if (updates.isEmpty()) check(checks, render);
-        else session.downloadCatalog(entries -> {
+        else session.downloadCatalog(updates, entries -> {
             if (entries != null) catalog = entries;
             check(checks, render);
         });
@@ -197,7 +197,16 @@ final class SetupDownloads {
             return;
         }
         Runnable retry = () -> new SetupDownloads(session, session.snapshot(), plugin).review(owner, filter, packs);
-        installs(owner, packs, () -> reviewPage(owner, filter, root, retry, 0));
+        if (account == null) {
+            // Linking and Back must work even when the public catalog can't be reached.
+            catalog = session.cachedDownloads();
+            collectUpdates(owner, packs);
+            for (var peer : plan.content) {
+                if (peer.slug().equals(owner) && peer.call(session.player, "missing") instanceof Set<?> local)
+                    for (String id : packs) if (local.contains(id)) missing.add(id);
+            }
+            reviewPage(owner, filter, root, retry, 0);
+        } else installs(owner, packs, () -> reviewPage(owner, filter, root, retry, 0));
     }
 
     private void reviewPage(String owner, String filter, String root, Runnable retry, int index) {

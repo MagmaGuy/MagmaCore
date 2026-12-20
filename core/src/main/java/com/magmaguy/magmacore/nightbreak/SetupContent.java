@@ -127,12 +127,14 @@ final class SetupContent {
         try {
             NightbreakContentManager.downloadAsync(plugin, slug, imports, null, gate, file,
                     () -> {
-                        if (NightbreakAccount.getInstance() != account || !player.isOnline()
+                        if (result.isDone() || NightbreakAccount.getInstance() != account || !linked() || !player.isOnline()
                                 || !player.hasPermission(spec.adminPermission())) return false;
                         var current = candidate.get();
                         return current != null && (!update || current.getLocalVersion() == installedVersion);
                     }, success -> {
-                        if (!success || !gate.isCurrent()) {
+                        if (!success || !gate.isCurrent() || result.isDone() || !linked()
+                                || NightbreakAccount.getInstance() != account || !player.isOnline()
+                                || !player.hasPermission(spec.adminPermission())) {
                             var access = update ? NightbreakContentManager.getAccessCache().get(slug) : null;
                             result.complete(access != null && !access.isError() && !access.hasAccess ? "NO_ACCESS" : null);
                             return;

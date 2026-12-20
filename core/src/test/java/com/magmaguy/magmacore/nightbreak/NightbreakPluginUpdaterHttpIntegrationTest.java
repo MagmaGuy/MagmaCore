@@ -112,6 +112,60 @@ class NightbreakPluginUpdaterHttpIntegrationTest {
     }
 
     @Test
+    void accessChecksDoNotExposeMismatchedOrContradictoryDecisionsToSetupMenus() throws Exception {
+        var response = new AtomicReference<>("""
+                {"slug":"other","hasAccess":true}
+                """);
+        httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        httpServer.createContext("/server/dlc/example/access", exchange ->
+                writeResponse(exchange, 200, "application/json", response.get().getBytes(StandardCharsets.UTF_8)));
+        startAndScopeFixture();
+        var account = NightbreakAccount.getInstance();
+        assertNull(account.checkAccess("example"), "wrong pack");
+        response.set("""
+                {"slug":"example","hasAccess":true,"error":"UNAVAILABLE"}
+                """);
+        assertNull(account.checkAccess("example"), "error with a positive flag");
+        response.set("""
+                {"slug":"example","hasAccess":false}
+                """);
+        assertFalse(account.checkAccess("example").hasAccess, "a confirmed denial stays distinct from a failed check");
+        response.set("""
+                {"slug":"example","hasAccess":true}
+                """);
+        assertTrue(account.checkAccess("example").hasAccess);
+    }
+
+    @Test
+    void rejectsIncompleteContentAndCanRetryWithAChunkedResponse(@TempDir Path temp) throws Exception {
+        byte[] body = "fixture model".getBytes(StandardCharsets.UTF_8);
+        var length = new AtomicInteger(body.length + 100);
+        httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        httpServer.createContext("/server/dlc/example/download", exchange -> {
+            try (exchange) {
+                exchange.getResponseHeaders().set("Connection", "close");
+                int announced = length.get();
+                exchange.sendResponseHeaders(200, announced);
+                if (announced >= 0) exchange.getResponseBody().write(body);
+            }
+        });
+        startAndScopeFixture();
+        var destination = temp.resolve("incoming.bbmodel");
+        var account = NightbreakAccount.getInstance();
+        // The failure path logs through Bukkit, which is not running in this HTTP test.
+        try (var log = org.mockito.Mockito.mockStatic(com.magmaguy.magmacore.util.Logger.class)) {
+            assertFalse(account.download("example", destination.toFile(), null, null), "early EOF");
+            assertFalse(Files.exists(destination));
+            length.set(-1);
+            assertFalse(account.download("example", destination.toFile(), null, null), "empty 200");
+            assertFalse(Files.exists(destination));
+        }
+        length.set(0);
+        assertTrue(account.download("example", destination.toFile(), null, null), "chunked transfer");
+        assertArrayEquals(body, Files.readAllBytes(destination));
+    }
+
+    @Test
     void downloadsAuthenticatedChecksumVerifiedUpdateAndNotifiesListener() throws Exception {
         byte[] artifact = pluginJar(
                 "ResourcePackManager", "2.4.0",

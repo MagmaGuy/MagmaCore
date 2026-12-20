@@ -14,6 +14,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -122,7 +125,8 @@ public class NightbreakContentManager {
             }
             // Return to main thread for callback
             Bukkit.getScheduler().runTask(ownerPlugin, () -> {
-                if (operationCurrent.getAsBoolean()) callback.accept(info);
+                if (operationCurrent.getAsBoolean())
+                    callback.accept(account == NightbreakAccount.getInstance() ? info : null);
             });
         });
     }
@@ -169,7 +173,7 @@ public class NightbreakContentManager {
             if (!operationCurrent.getAsBoolean()) {
                 return;
             }
-            if (accessInfo == null || !accessInfo.hasAccess) {
+            if (accessInfo == null || accessInfo.isError() || !slug.equals(accessInfo.slug) || !accessInfo.hasAccess) {
                 if (player != null && player.isOnline()) {
                     if (accessInfo == null && NightbreakAccount.hasAuthFailure()) {
                         NightbreakSetupMenuHelper.sendTokenUpdatePrompt(player, ownerPlugin.getName());
@@ -184,8 +188,7 @@ public class NightbreakContentManager {
                 return;
             }
 
-            if (installAllowed != null && (!installAllowed.getAsBoolean()
-                    || selectedAccount != NightbreakAccount.getInstance() || !slug.equals(accessInfo.slug))) {
+            if (selectedAccount != NightbreakAccount.getInstance() || installAllowed != null && !installAllowed.getAsBoolean()) {
                 onComplete.accept(false);
                 return;
             }
@@ -215,7 +218,7 @@ public class NightbreakContentManager {
                     Files.createDirectories(destinationRoot);
                     temporaryFile = Files.createTempFile(destinationRoot, ".nightbreak-", ".download");
                     NightbreakAccount account = NightbreakAccount.getInstance();
-                    boolean downloaded = account != null && (installAllowed == null || account == selectedAccount)
+                    boolean downloaded = account != null && account == selectedAccount
                             && account.download(slug, temporaryFile.toFile(), null,
                             (bytesDownloaded, totalBytes) -> {
                                 if (!operationCurrent.getAsBoolean()) return;
@@ -233,12 +236,30 @@ public class NightbreakContentManager {
                                 }
                             });
 
-                    if (downloaded && operationCurrent.getAsBoolean()
-                            && (installAllowed == null || selectedAccount == NightbreakAccount.getInstance())) {
-                        success = publicationGate == null
-                                ? publishDownloadedFile(temporaryFile, destinationFile)
-                                : publicationGate.publish(temporaryFile, destinationFile);
+                    if (downloaded && operationCurrent.getAsBoolean() && selectedAccount == NightbreakAccount.getInstance()) {
+                        if (installAllowed != null) {
+                            // The admin may have left or lost permission during the transfer. Recheck
+                            // the live package and move it in the same server tick. The worker keeps
+                            // ownership of the temporary file until the move succeeds.
+                            Path ready = temporaryFile;
+                            var move = Bukkit.getScheduler().callSyncMethod(ownerPlugin, () ->
+                                    operationCurrent.getAsBoolean() && selectedAccount == NightbreakAccount.getInstance()
+                                            && installAllowed.getAsBoolean() && publicationGate.publish(ready, destinationFile));
+                            try {
+                                success = move.get(10, TimeUnit.SECONDS);
+                            } finally {
+                                move.cancel(false);
+                            }
+                        } else {
+                            success = publicationGate == null
+                                    ? publishDownloadedFile(temporaryFile, destinationFile)
+                                    : publicationGate.publish(temporaryFile, destinationFile);
+                        }
                     }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException | TimeoutException failure) {
+                    Logger.warn("Could not finalize Nightbreak download '" + slug + "': " + failure);
                 } catch (IOException | RuntimeException exception) {
                     Logger.warn("Failed to publish Nightbreak download '" + slug + "': " + exception.getMessage());
                 } finally {

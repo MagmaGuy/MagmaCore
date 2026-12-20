@@ -436,7 +436,10 @@ public class NightbreakAccount {
 
             if (response == null) return null;
 
-            return parseAccessInfo(response);
+            // Both the background menu refresh and a download consume this decision.
+            // A failed check is unknown, even when the response also contains a positive flag.
+            AccessInfo info = parseAccessInfo(response);
+            return info.isError() || !slug.equals(info.slug) ? null : info;
         } catch (Exception e) {
             Logger.warn("Error checking access for '" + slug + "': " + e.getMessage());
             return null;
@@ -885,6 +888,13 @@ public class NightbreakAccount {
         return lastAuthFailureStatus;
     }
 
+    private static void verifyTransfer(long received, long expected) throws IOException {
+        // Chunked responses have no declared length. A clean EOF can also end a truncated fixed-length response.
+        if (received == 0 || expected >= 0 && received != expected)
+            throw new IOException("Incomplete Nightbreak download (" + received + " bytes received"
+                    + (expected >= 0 ? ", expected " + expected : "") + ").");
+    }
+
     private boolean httpDownloadWithProgress(String urlString, File destinationFile, DownloadProgressCallback callback) {
         try {
             URL url = new URL(urlString);
@@ -911,11 +921,12 @@ public class NightbreakAccount {
                     while ((bytesRead = in.read(buffer)) != -1) {
                         out.write(buffer, 0, bytesRead);
                         bytesDownloaded += bytesRead;
-                        if (callback != null && (bytesDownloaded - lastProgressUpdate >= 102400 || bytesRead == -1)) {
+                        if (callback != null && bytesDownloaded - lastProgressUpdate >= 102400) {
                             callback.onProgress(bytesDownloaded, totalBytes);
                             lastProgressUpdate = bytesDownloaded;
                         }
                     }
+                    verifyTransfer(bytesDownloaded, totalBytes);
                     if (callback != null) {
                         callback.onProgress(bytesDownloaded, totalBytes);
                     }
@@ -1008,6 +1019,7 @@ public class NightbreakAccount {
                             lastProgressUpdate = bytesDownloaded;
                         }
                     }
+                    if (!exceededLimit) verifyTransfer(bytesDownloaded, totalBytes);
                     if (!exceededLimit && callback != null) {
                         callback.onProgress(bytesDownloaded, totalBytes);
                     }

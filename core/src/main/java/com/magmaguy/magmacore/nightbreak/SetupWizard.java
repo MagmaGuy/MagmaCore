@@ -272,9 +272,17 @@ final class SetupWizard implements Listener {
             this.admin = new SetupAdministration(this, plugin, state);
             language = initial.language;
             expires = System.currentTimeMillis() + TTL;
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (sessions.get(player.getUniqueId()) == this) forget(player);
-            }, TTL / 50);
+            Bukkit.getScheduler().runTaskLater(plugin, this::expire, TTL / 50);
+        }
+
+        private void expire() {
+            if (sessions.get(player.getUniqueId()) != this) return;
+            long remaining = expires - System.currentTimeMillis();
+            if (remaining > 0) Bukkit.getScheduler().runTaskLater(plugin, this::expire, Math.max(1L, remaining / 50));
+            else {
+                if (writing == this) player.sendMessage("§eNightbreak timed out. Check staged files and reopen /nb.");
+                forget(player);
+            }
         }
 
         boolean current() {
@@ -323,7 +331,17 @@ final class SetupWizard implements Listener {
                 return;
             }
             Runnable action = actions.get(id);
-            if (action != null) action.run();
+            if (action != null) runAction(action);
+        }
+
+        private void runAction(Runnable action) {
+            try {
+                action.run();
+            } catch (RuntimeException | LinkageError failure) {
+                // A failed participant must never leave the server-wide writer locked.
+                end("§eNightbreak couldn't finish this action. Check the console and reopen /nb.");
+                plugin.getLogger().log(java.util.logging.Level.WARNING, "Nightbreak menu action failed", failure);
+            }
         }
 
         void begin() {
@@ -349,7 +367,11 @@ final class SetupWizard implements Listener {
 
         void sync(Runnable action) {
             if (!closed) Bukkit.getScheduler().runTask(plugin, () -> {
-                if (current()) action.run();
+                if (current()) {
+                    // A long download queue may outlast the original menu. Renew only on progress.
+                    if (writing == this) expires = busyUntil = System.currentTimeMillis() + TTL;
+                    runAction(action);
+                }
             });
         }
 
@@ -434,7 +456,7 @@ final class SetupWizard implements Listener {
                 return false;
             }
             writing = this;
-            busyUntil = System.currentTimeMillis() + TTL;
+            expires = busyUntil = System.currentTimeMillis() + TTL;
             return true;
         }
 
@@ -458,10 +480,13 @@ final class SetupWizard implements Listener {
             if (!unchanged() || !reserve()) return;
             String translation = language.equals("english") ? "" : language;
             var preparations = new ArrayList<CompletableFuture<?>>();
-            if (!translation.isEmpty()) for (Peer peer : initial.languages)
-                preparations.add((CompletableFuture<?>) peer.call(player, "prepare", translation));
+            if (!translation.isEmpty()) for (Peer peer : initial.languages) {
+                Object result = peer.call(player, "prepare", translation);
+                preparations.add(result instanceof CompletableFuture<?> f ? f : CompletableFuture.completedFuture(false));
+            }
             if (!preparations.isEmpty() || !selected.isEmpty()) player.sendMessage("§6Nightbreak §8· §7Applying your selection…");
-            CompletableFuture.allOf(preparations.toArray(CompletableFuture[]::new)).whenComplete((ignored, error) -> sync(() -> {
+            CompletableFuture.allOf(preparations.toArray(CompletableFuture[]::new))
+                    .orTimeout(2, TimeUnit.MINUTES).whenComplete((ignored, error) -> sync(() -> {
                 if (writing != this || !unchanged()) return;
                 if (error != null || preparations.stream().anyMatch(f -> !Boolean.TRUE.equals(f.join()))) {
                     end("§eCould not prepare that language. Retry with /nightbreak setup.");
@@ -489,14 +514,14 @@ final class SetupWizard implements Listener {
             }
             if (!remaining.isEmpty()) {
                 String slug = remaining.removeFirst();
-                FirstInstall.start(plugin, player, slug, result -> {
+                FirstInstall.start(plugin, player, slug, result -> runAction(() -> {
                     if (result.status() == NightbreakPluginInstaller.InstallStatus.DOWNLOADED) {
                         installed.add(name(slug));
                         state.update(settings -> settings.set("installed." + slug, result.remoteVersion()));
                         worldEdit |= FirstInstall.needsWorldEdit(slug);
                     } else if (result.status() != NightbreakPluginInstaller.InstallStatus.ALREADY_INSTALLED) failed.add(name(slug));
                     install(remaining);
-                });
+                }));
                 return;
             }
             release();
@@ -827,9 +852,25 @@ final class SetupWizard implements Listener {
             });
         }
 
-        void downloadCatalog(Consumer<Map<String, SetupContent.Entry>> action) {
-            var cached = releases.downloads();
-            if (!cached.isEmpty()) action.accept(cached);
+        Map<String, SetupContent.Entry> cachedDownloads() {
+            return releases.downloads();
+        }
+
+        void downloadCatalog(Set<String> required, Consumer<Map<String, SetupContent.Entry>> action) {
+            var cached = cachedDownloads();
+            // The version feed can advance between the hourly release scans.
+            boolean fresh = !cached.isEmpty() && cached.keySet().containsAll(required);
+            if (fresh && !required.isEmpty()) {
+                for (var update : initial.updates.values()) {
+                    for (var pack : update.installed().entrySet()) {
+                        if (!required.contains(pack.getKey())) continue;
+                        var item = cached.get(pack.getKey());
+                        if (!update.owner().slug().equals(item.owner()) || item.version() <= pack.getValue())
+                            fresh = false;
+                    }
+                }
+            }
+            if (fresh) action.accept(cached);
             else CompletableFuture.supplyAsync(() -> SetupContent.catalog(true),
                             task -> Bukkit.getScheduler().runTaskAsynchronously(plugin, task))
                     .completeOnTimeout(null, 2, TimeUnit.SECONDS).thenAccept(entries -> sync(() -> action.accept(entries)));

@@ -147,6 +147,10 @@ public class NightbreakContentRefresher {
                 }
 
                 NightbreakAccount iterationAccount = NightbreakAccount.getInstance();
+                if (iterationAccount != account) {
+                    accessInfoBySlug.clear();
+                    account = iterationAccount;
+                }
                 if (iterationAccount != null) {
                     if (NightbreakAccount.hasAuthFailure()) {
                         contentPackage.setCachedAccessInfo(null);
@@ -164,7 +168,7 @@ public class NightbreakContentRefresher {
                         cancelOnce.run();
                         return;
                     }
-                    contentPackage.setCachedAccessInfo(accessInfo);
+                    contentPackage.setCachedAccessInfo(iterationAccount == NightbreakAccount.getInstance() ? accessInfo : null);
                     if (NightbreakAccount.hasAuthFailure()) {
                         break;
                     }
