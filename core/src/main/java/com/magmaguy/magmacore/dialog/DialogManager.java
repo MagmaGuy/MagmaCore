@@ -1717,6 +1717,10 @@ public class DialogManager {
         if (owner != null) dialogOwners.put(player, owner);
     }
 
+    public static boolean ownsDialog(Player player, Object owner) {
+        return owner != null && dialogOwners.get(player) == owner;
+    }
+
     public static void clearOwnedDialog(Player player, Object owner) {
         if (owner == null || dialogOwners.get(player) != owner) return;
         if (NativeDialogs.sender != null) NativeDialogs.sender.accept(player, null);

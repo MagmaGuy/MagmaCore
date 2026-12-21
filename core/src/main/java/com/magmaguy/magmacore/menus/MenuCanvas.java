@@ -24,7 +24,7 @@ import java.util.Locale;
 public final class MenuCanvas {
     public enum Board {
         SHORT2, SHORT3, WIDE2, WIDE3, SPLIT2, SPLIT3, GALLERY1, GALLERY2, GALLERY3,
-        PROFILE, PROFILE_ACTIONS, SHELF, RECIPE, GUIDE, CONFIRM, PLAIN, SUMMARY;
+        PROFILE, PROFILE_ACTIONS, SHELF, RECIPE, GUIDE, CONFIRM, PLAIN, SUMMARY, PICKER, EMPTY, GRID, MATERIALS;
 
         public int rows() { return this == SHORT2 || this == SHORT3 || this == SUMMARY ? 4 : 6; }
         private int height() { return 45 + rows() * 18; }
