@@ -250,7 +250,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
             if (owner == null || !owner.isEnabled()) continue;
             player.removeMetadata(LINK, owner);
             if (!player.hasPermission("nightbreak.login")) return false;
-            player.sendMessage("§aNightbreak account linked. §7Disconnect with /nightbreaklogout.");
+            player.sendMessage(SetupCopy.LINKED);
             String target = marker.asString().split(" ")[0];
             if (target.startsWith("plugin-")) {
                 for (Peer peer : peers()) if (target.equals("plugin-" + peer.slug())) {
@@ -336,7 +336,8 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         if (spec.hasContentPackages() && player.hasPermission(spec.adminPermission())) view.put("content", slug);
         if (view.containsKey("pending") || view.containsKey("manage")) {
             for (var recommendation : NightbreakPluginCatalog.recommendationsFor(slug)) {
-                if (recommendation.relationType() == NightbreakPluginCatalog.RelationType.RECOMMENDED
+                if ((recommendation.relationType() == NightbreakPluginCatalog.RelationType.RECOMMENDED
+                        || SetupPlan.additional(recommendation.slug()))
                         && NightbreakPluginInstaller.released(recommendation.slug()))
                     view.put("suggest." + recommendation.slug(), spec.displayName());
             }

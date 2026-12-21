@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 final class SetupCopy {
+    static final String LINKED = "§aNightbreak account linked! §7Manage your plugins with §f/nightbreak §7or §f/nb§7.";
     static final String PLUGIN_UPDATES = "Plugin updates are free to install manually. "
             + "A Nightbreak or Patreon subscription helps pay for our servers and enables in-game auto-updates "
             + "without a restart where supported.";
@@ -86,40 +87,30 @@ final class SetupCopy {
         LANGUAGES.put("korean", new Language("한국어", "Korean",
                 "다음 서버 재시작 시 한국어로 변경할까요?", "저장", "뒤로"));
 
-        STYLES.put("defaults", new Preset("§aRecommended defaults", Material.DIAMOND_SWORD,
+        STYLES.put("defaults", new Preset("§a§lRecommended defaults", Material.DIAMOND_SWORD,
                 "Natural elite spawns, events, skills and loot."));
-        STYLES.put("content", new Preset("§bContent only", Material.CHEST,
+        STYLES.put("content", new Preset("§b§lContent only", Material.CHEST,
                 "Skills and loot. No natural elite spawns or events."));
-        STYLES.put("minimal", new Preset("§6No progression", Material.MAP,
-                "Dungeons and shrines. No skills or EliteMobs loot.\nNo natural elite spawns or events."));
+        STYLES.put("minimal", new Preset("§6§lNo progression", Material.MAP,
+                "Dungeons and shrines only. No skills or elite loot."));
     }
 
     static String styles() {
-        return STYLES.values().stream().map(p -> p.label + "\n§f" + p.detail).collect(Collectors.joining("\n"));
+        return STYLES.values().stream().map(p -> p.label + ":\n§r§f" + p.detail).collect(Collectors.joining("\n\n"));
     }
 
     static String invitation(int count, String summary, boolean worldEdit) {
         String packs = count + " free pack" + (count == 1 ? "" : "s");
         String text = count < 0 ? "I couldn't check the catalog. Try /nightbreak setup later."
                 : count == 0 ? "There are no missing free packs for your plugins."
-                : "I figure it takes about 7 minutes to manually install a pack.\n"
-                        + (count > 1 ? "For §b" + packs + "§f, that's " + estimate(count * 7) + ".\n" : "")
-                        + "\nLink your server to a free Nightbreak account,\nthen install "
-                        + (count > 1 ? "all " + count : "it") + " with one click.";
-        text = "I made §bNightbreak.io§f so you can add my dungeons,\n"
-                + "shrines and models right here in Minecraft.\n\n" + text + "\n\n§eLinking is optional!";
+                : "Manually installing §b" + packs + "§f takes\nabout §e" + (count * 7L) + " minutes§f.\n\n"
+                        + "If you link your server to a free Nightbreak account, you can install "
+                        + (count > 1 ? "all " + count : "it") + " with §aone click!";
+        text = "I made §bNightbreak.io§f so you can install our\ndungeons, shrines and models from in-game.\n\n"
+                + text + "\n§eLinking is optional!";
         if (!summary.isBlank()) text += "\n\n" + summary;
-        if (worldEdit) text += "\n§eBetterStructures needs WorldEdit before you restart.";
+        if (worldEdit) text += "\n§eAdd WorldEdit first for BetterStructures.";
         return text;
-    }
-
-    private static String estimate(int minutes) {
-        if (minutes < 60) return "about " + minutes + " minutes";
-        int hours = minutes / 60;
-        int remainder = minutes % 60;
-        if (remainder >= 45) return "nearly " + (hours + 1) + " hours";
-        return "about " + hours + (hours == 1 ? " hour" : " hours")
-                + (remainder < 5 ? "" : " and " + remainder + " minutes");
     }
 
     private SetupCopy() {}

@@ -1,0 +1,84 @@
+package com.magmaguy.magmacore.nightbreak;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.bukkit.Material;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class SetupDialogTest {
+    @Test void buttonsAndBackUsePageBoundClicksInsteadOfCommands() {
+        var page = new SetupPage("Setup", "Choose a play style", SetupCopy.styles(), 1);
+        page.button("defaults", "Recommended defaults", Material.BOOK, "");
+        page.button("back", "Back", Material.ARROW, "");
+        var dialog = page.dialogBuilder().build();
+        var action = dialog.getAsJsonArray("actions").get(0).getAsJsonObject().getAsJsonObject("action");
+        assertEquals("custom", action.get("type").getAsString());
+        assertEquals(page.actionId(0), action.get("id").getAsString());
+        assertEquals(page.actionId(1), dialog.getAsJsonObject("exit_action").getAsJsonObject("action").get("id").getAsString());
+        assertNotEquals(page.actionId(1), new SetupPage("Setup", "", "", 1).actionId(1));
+        assertFalse(dialog.toString().contains("run_command"));
+        assertTrue(dialog.toString().contains("\"bold\":true"));
+        assertEquals(3, SetupCopy.styles().split("\n\n").length);
+        SetupCopy.STYLES.values().forEach(p -> assertTrue(SetupCopy.styles().contains(p.label() + ":\n§r§f")));
+    }
+
+    @Test void dynamicClicksIncludeCheckboxesAndNeverSendACommand() {
+        var page = new SetupPage("Setup", "Plugins", "", 2);
+        page.choices.add(new SetupPage.Choice("betterstructures", "BetterStructures", "Shrines", true));
+        page.choices.add(new SetupPage.Choice("resurrectionchest", "ResurrectionChest", "Death chests", false));
+        page.button("install", "Install selected", Material.EMERALD, "");
+        page.button("preview", "View plugins online", Material.MAP, "");
+        page.button("back", "Back", Material.ARROW, "");
+        var dialog = page.dialogBuilder().build();
+        assertFalse(dialog.toString().contains("run_command"));
+        assertEquals(3, dialog.toString().split("dynamic/custom", -1).length - 1);
+        assertTrue(dialog.toString().contains("Also recommended"));
+        assertFalse(dialog.getAsJsonArray("inputs").get(1).getAsJsonObject().get("initial").getAsBoolean());
+        assertTrue(NightbreakPluginCatalog.recommendationsFor("elitemobs").stream()
+                .anyMatch(r -> SetupPlan.additional(r.slug()) && NightbreakPluginInstaller.released(r.slug())));
+        assertFalse(NightbreakPluginInstaller.released("libsdisguises"));
+        assertFalse(NightbreakPluginInstaller.released("packetevents"));
+    }
+
+    @Test void previewLinksStayOpenAndReturnToSetupWithoutDownloading() {
+        var page = new SetupPage("Setup", "View plugins online", "", 1);
+        page.preview = true;
+        var plugin = NightbreakPluginCatalog.find("resurrectionchest").orElseThrow();
+        page.link(plugin.displayName(), plugin.publicPageUrl(), "");
+        page.button("back", "Back", Material.ARROW, "");
+        var dialog = page.dialogBuilder().build();
+        assertEquals("none", dialog.get("after_action").getAsString());
+        JsonObject link = dialog.getAsJsonArray("actions").get(0).getAsJsonObject().getAsJsonObject("action");
+        assertEquals("open_url", link.get("type").getAsString());
+        assertEquals("https://nightbreak.io/plugin/resurrectionchest/", link.get("url").getAsString());
+        assertFalse(dialog.toString().contains("run_command"));
+    }
+
+    @Test void onlyBooleanOrNbtByteInputsAreAccepted() {
+        for (String value : new String[]{"true", "1", "false", "0"}) {
+            var data = JsonParser.parseString("{\"p0\":" + value + "}");
+            assertEquals(value.equals("true") || value.equals("1"), SetupDialogClicks.checkbox(data, "p0"));
+            assertNull(SetupDialogClicks.checkbox(data, "p1"));
+        }
+        for (String value : new String[]{"null", "\"1\"", "[]", "{}", "-1", "2"})
+            assertNull(SetupDialogClicks.checkbox(JsonParser.parseString("{\"p0\":" + value + "}"), "p0"));
+        assertNull(SetupDialogClicks.checkbox(null, "p0"));
+    }
+
+    @Test void invitationUsesJustTheTotalAndOnlyOffersExistingPacks() {
+        String normal = SetupCopy.invitation(14, "", false);
+        assertTrue(normal.contains("our\ndungeons, shrines and models from in-game"));
+        assertTrue(normal.contains("98 minutes"));
+        assertFalse(normal.contains("7 minutes"));
+        assertTrue(normal.contains("all 14 with §aone click!"));
+        assertTrue(normal.contains("Linking is optional!"));
+        assertTrue(SetupCopy.invitation(1, "", false).contains("install it with"));
+        assertFalse(SetupCopy.invitation(0, "", false).contains("one click"));
+        assertFalse(SetupCopy.invitation(-1, "", false).contains("minutes"));
+        assertTrue(SetupCopy.LINKED.contains("/nightbreak"));
+        assertTrue(SetupCopy.LINKED.contains("/nb"));
+        assertFalse(SetupCopy.LINKED.contains("logout"));
+    }
+}

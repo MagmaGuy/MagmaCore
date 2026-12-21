@@ -21,6 +21,7 @@ import static com.magmaguy.magmacore.dialog.DialogManager.*;
 
 /** A single page definition feeds both the native Java dialog and the chest menu. */
 final class SetupPage implements InventoryHolder {
+    static final String ACTION_PREFIX = "nightbreak:setup/";
     record Button(String id, String label, String detail, Material icon, String url) {}
     record Choice(String slug, String name, String benefit, boolean selected) {}
 
@@ -32,6 +33,8 @@ final class SetupPage implements InventoryHolder {
     private final String heading;
     private final String body;
     private final int columns;
+    String intro = "";
+    boolean preview;
     private Inventory inventory;
 
     SetupPage(String title, String heading, String body, int columns) {
@@ -81,43 +84,58 @@ final class SetupPage implements InventoryHolder {
     }
 
     void dialog(Player player) {
+        DialogManager.sendDialog(player, dialogBuilder(), this);
+    }
+
+    String actionId(int index) {
+        return ACTION_PREFIX + token + "/" + index;
+    }
+
+    MultiActionDialogBuilder dialogBuilder() {
+        // A separate footer would push the actions off a 240px-tall GUI with four checkboxes.
+        boolean compact = choices.size() >= 3;
+        int across = compact ? 3 : columns;
         var dialog = new MultiActionDialogBuilder().title("§6§lNightbreak  §7|  §f" + title)
-                .canCloseWithEscape(true).pause(false).columns(columns);
+                .canCloseWithEscape(true).pause(false).columns(across);
+        if (preview) dialog.afterAction(AfterAction.NONE);
         // The client centers the entire dialog using its widest row, including the body.
         // Keep it within the 320 GUI pixels available at Minecraft's largest automatic scale.
-        dialog.addBody(PlainMessageBody.of("§e" + heading + (body.isBlank() ? "" : "\n\n§f" + body)).width(276));
-        StringBuilder bits = new StringBuilder();
+        dialog.addBody(PlainMessageBody.of((intro.isBlank() ? "" : "§f" + intro + (compact ? "\n" : "\n\n"))
+                + "§e" + heading + (body.isBlank() ? "" : "\n\n§f" + body)).width(276));
         for (int i = 0; i < choices.size(); i++) {
             Choice choice = choices.get(i);
             String key = "p" + i;
-            dialog.addInput(BooleanInput.of(key, "§b" + choice.name + " §8• §f" + choice.benefit)
-                    .initial(choice.selected).onTrue("1").onFalse("0"));
-            bits.append("$(").append(key).append(")");
+            String label = (SetupPlan.additional(choice.slug) ? "§eAlso recommended:\n§b" : "§b") + choice.name;
+            dialog.addInput(BooleanInput.of(key, label + " §8• §f" + choice.benefit).initial(choice.selected));
         }
-        for (Button button : actions) {
-            String command = "/nightbreak act " + token + " " + button.id;
+        for (int i = 0; i < actions.size(); i++) {
+            Button button = actions.get(i);
             Action action = button.url != null ? new OpenUrlAction(button.url)
-                    : bits.isEmpty() ? new RunCommandAction(command)
-                    : new DynamicRunCommandAction(command + " " + bits);
-            int width = switch (columns) {
+                    : choices.isEmpty() ? new CustomAction(actionId(i)) : new DynamicCustomAction(actionId(i));
+            int width = switch (across) {
                 case 3 -> 96;
                 case 2 -> 136;
                 default -> 220;
             };
-            var control = ActionButton.of(button.label, action).width(width);
+            String label = compact ? switch (button.id) {
+                case "preview" -> "§bView online";
+                case "disguises" -> "§bLibsDisguises";
+                default -> button.label;
+            } : button.label;
+            var control = ActionButton.of(label, action).width(width);
             if (!SetupCopy.LANGUAGES.containsKey(button.id) && !button.detail.isBlank() && !body.contains(button.detail))
                 control.tooltip(button.detail);
             // A multi-action dialog needs at least one regular button, even on an empty list.
-            if (button.id.equals("back") && actions.size() > 1) dialog.exitAction(control);
+            if (!compact && button.id.equals("back") && actions.size() > 1) dialog.exitAction(control);
             else dialog.addAction(control);
         }
-        DialogManager.sendDialog(player, dialog, this);
+        return dialog;
     }
 
     void chest(Player player) {
         String pageName = heading.startsWith("Choose a language") ? "Language"
                 : heading.startsWith("Choose a play style") ? "Play style"
-                : heading.startsWith("Highly recommended") ? "Free plugins"
+                : !choices.isEmpty() ? "Free plugins"
                 : heading.equals("Save server setup") ? "Save setup"
                 : heading.startsWith("Easily install") ? "Link account" : title.split("  §b")[0];
         String counter = title.contains("  §b") ? title.substring(title.indexOf("  §b")).replace("§b", "§3") : "";
@@ -129,14 +147,16 @@ final class SetupPage implements InventoryHolder {
     void draw() {
         inventory.clear();
         slots.clear();
-        inventory.setItem(4, item(Material.WRITABLE_BOOK, "§e" + heading, body));
+        inventory.setItem(4, item(Material.WRITABLE_BOOK, "§e" + heading,
+                intro.isBlank() ? body : intro + (body.isBlank() ? "" : "\n\n" + body)));
         int size = choices.size();
         for (int i = 0; i < size; i++) {
             Choice choice = choices.get(i);
             int slot = centered(i, size, 2);
             slots.put(slot, "toggle" + i);
             inventory.setItem(slot, item(choice.selected ? Material.LIME_DYE : Material.GRAY_DYE,
-                    (choice.selected ? "§a✓ " : "§7○ ") + choice.name, choice.benefit
+                    (choice.selected ? "§a✓ " : "§7○ ") + choice.name,
+                    (SetupPlan.additional(choice.slug) ? "§eAlso recommended\n" : "") + choice.benefit
                             + "\n\n" + (choice.selected ? "§aSelected · Tap to remove" : "§7Tap to select")));
         }
         var buttons = actions.stream().filter(b -> !b.id.equals("back")).toList();

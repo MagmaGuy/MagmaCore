@@ -114,7 +114,6 @@ public final class NightbreakServerLink {
         }
         if (requester instanceof Player player && NightbreakSetup.linked(player)) return;
         NightbreakCatalogMenu.sendLoginSuccess(requester, plugin, accountName);
-        Logger.sendSimpleMessage(requester, "&7Not your account? Run &a/nightbreaklogout&7 to disconnect it.");
         if (requester instanceof Player) {
             Logger.info("This server is now linked to the Nightbreak account"
                     + (accountName == null ? "" : " " + accountName) + ".");

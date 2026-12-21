@@ -16,6 +16,7 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import static com.magmaguy.magmacore.nightbreak.NightbreakSetup.Peer;
 
@@ -25,6 +26,7 @@ final class SetupWizard implements Listener {
     private final JavaPlugin plugin;
     private final SetupState state;
     final SetupReleases releases;
+    private final boolean dialogClicks;
     private final Map<UUID, Session> sessions = new HashMap<>();
     private Session writing;
     private long busyUntil;
@@ -34,6 +36,7 @@ final class SetupWizard implements Listener {
         this.plugin = plugin;
         state = new SetupState(plugin);
         releases = new SetupReleases(plugin, this, state);
+        dialogClicks = SetupDialogClicks.register(plugin, this, this::dialogClick);
     }
 
     private SetupPlan plan(Player player) {
@@ -124,14 +127,21 @@ final class SetupWizard implements Listener {
         new SetupDownloads(session, view, plugin).review(owner, filter, packs);
     }
 
-    void command(Player player, List<String> args) {
-        String verb = args.isEmpty() ? "" : args.getFirst().toLowerCase(Locale.ROOT);
-        if (verb.equals("act")) {
-            Session session = sessions.get(player.getUniqueId());
-            if (session != null && !session.inventory && args.size() >= 3 && args.size() <= 4)
-                session.click(args.get(1), args.get(2), args.size() == 4 ? args.get(3) : "");
+    private void dialogClick(Player player, String id, Function<String, Boolean> input) {
+        Session session = sessions.get(player.getUniqueId());
+        if (session == null || session.inventory || session.player != player || !session.current()) return;
+        SetupPage page = session.page;
+        if (page == null) return;
+        for (int i = 0; i < page.actions.size(); i++) {
+            var button = page.actions.get(i);
+            if (button.url() != null || !page.actionId(i).equals(id)) continue;
+            session.click(page.token, button.id(), input);
             return;
         }
+    }
+
+    void command(Player player, List<String> args) {
+        String verb = args.isEmpty() ? "" : args.getFirst().toLowerCase(Locale.ROOT);
         var plan = plan(player);
         if (plan.pending.isEmpty() && plan.manage.isEmpty() && plan.changelogs.isEmpty() && plan.notices.isEmpty() && plan.content.isEmpty()
                 && !player.hasPermission("nightbreak.plugins")
@@ -166,6 +176,13 @@ final class SetupWizard implements Listener {
         }
         if (writing != null && System.currentTimeMillis() < busyUntil) {
             player.sendMessage("§eNightbreak is already applying a selection. Try again shortly.");
+            return;
+        }
+        var previous = sessions.get(player.getUniqueId());
+        if (verb.equals("setup") && previous != null && previous.current() && previous.browsing
+                && previous.initial.revision.equals(plan.revision)) {
+            previous.dismiss();
+            previous.render();
             return;
         }
         forget(player);
@@ -224,7 +241,7 @@ final class SetupWizard implements Listener {
             Session session = sessions.get(player.getUniqueId());
             if (session != null && session.inventory && session.page == page
                     && player.getOpenInventory().getTopInventory().getHolder() == page)
-                session.click(page.token, id, "");
+                session.click(page.token, id, null);
         });
     }
 
@@ -260,10 +277,13 @@ final class SetupWizard implements Listener {
         String language;
         String summary = "";
         boolean worldEdit;
+        boolean disguises;
+        boolean packetEvents;
+        boolean browsing;
 
         Session(Player player, boolean inventory, SetupPlan initial) {
             this.player = player;
-            this.inventory = inventory;
+            this.inventory = inventory || !dialogClicks;
             this.initial = initial;
             this.admin = new SetupAdministration(this, plugin, state);
             language = initial.language;
@@ -301,7 +321,7 @@ final class SetupWizard implements Listener {
             else page.dialog(player);
         }
 
-        void click(String token, String id, String bits) {
+        void click(String token, String id, Function<String, Boolean> input) {
             if (!current() || page == null || !page.token.equals(token)) return;
             if (inventory && id.startsWith("toggle")) {
                 int i = Integer.parseInt(id.substring(6));
@@ -314,16 +334,22 @@ final class SetupWizard implements Listener {
             var button = page.actions.stream().filter(b -> b.id().equals(id)).findFirst().orElse(null);
             if (button == null) return;
             if (!inventory && !page.choices.isEmpty()) {
-                if (!bits.matches("[01]{" + page.choices.size() + "}")) return;
+                var checked = new LinkedHashSet<String>();
+                for (int i = 0; i < page.choices.size(); i++) {
+                    Boolean value = input.apply("p" + i);
+                    if (value == null) return;
+                    if (value) checked.add(page.choices.get(i).slug());
+                }
                 selected.clear();
-                for (int i = 0; i < bits.length(); i++) if (bits.charAt(i) == '1') selected.add(page.choices.get(i).slug());
+                selected.addAll(checked);
             }
             if (!inventory) DialogManager.forgetDialogOwner(player, page);
             dismiss();
             if (button.url() != null) {
                 if (inventory) player.spigot().sendMessage(SpigotMessage.hoverLinkMessage("&b&n" + button.url(),
                         "&7" + button.detail(), button.url()));
-                forget(player);
+                if (browsing) player.sendMessage("§7Return to your choices with §f/nb setup§7.");
+                else forget(player);
                 return;
             }
             Runnable action = actions.get(id);
@@ -346,13 +372,21 @@ final class SetupWizard implements Listener {
                 return;
             }
             var folders = new FirstInstall.Folders(plugin);
+            var candidates = new LinkedHashSet<>(initial.suggestions.keySet());
+            if ((initial.style || initial.manage.containsKey("elitemobs")) && player.hasPermission("nightbreak.install")) {
+                for (String slug : List.of("libsdisguises", "packetevents"))
+                    if (!NightbreakPluginCatalog.isInstalled(NightbreakPluginCatalog.find(slug).orElseThrow()))
+                        candidates.add(slug);
+            }
             Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-                var missing = folders.missing(initial.suggestions.keySet());
+                var missing = folders.missing(candidates);
                 sync(() -> {
+                    disguises = missing.contains("libsdisguises");
+                    packetEvents = missing.contains("packetevents");
                     if (!initial.languages.isEmpty() && language.isEmpty()) steps.add(Step.LANGUAGE);
                     if (initial.style) steps.add(Step.STYLE);
                     for (String slug : initial.suggestions.keySet()) if (missing.contains(slug)) targets.add(slug);
-                    selected.addAll(targets);
+                    for (String target : targets) if (!SetupPlan.additional(target)) selected.add(target);
                     // Install and Skip both save. Without recommendations, give Save its own
                     // step so it cannot shadow the account page after the settings are written.
                     steps.add(targets.isEmpty() ? Step.CONFIRM : Step.PLUGINS);
@@ -383,12 +417,14 @@ final class SetupWizard implements Listener {
         }
 
         void render() {
+            browsing = false;
             actions.clear();
             SetupPage next;
             switch (steps.get(position)) {
                 case CONFIRM -> {
                     next = new SetupPage(title(), "Save server setup", selection(), 2);
                     button(next, "save", "§aSave setup", Material.LIME_DYE, selection(), this::commit);
+                    if (disguises) disguiseButton(next);
                 }
                 case LANGUAGE -> {
                     next = new SetupPage(title(), "Choose a language for Nightbreak plugins", "", 3);
@@ -408,18 +444,22 @@ final class SetupWizard implements Listener {
                             }));
                 }
                 case PLUGINS -> {
-                    boolean one = targets.size() == 1;
-                    String slug = targets.getFirst();
-                    next = new SetupPage(title(), "Highly recommended free plugin" + (one ? "" : "s")
-                            + " §fby §6MagmaGuy", one ? "§b" + name(slug) + "  §8•  §f" + initial.benefit(slug) : "", 2);
-                    if (!one) for (String target : targets)
+                    long primary = targets.stream().filter(slug -> !SetupPlan.additional(slug)).count();
+                    next = new SetupPage(title(), (primary == 0 ? "Free plugin" :
+                            "Highly recommended free plugin" + (primary == 1 ? "" : "s")) + " §fby §6MagmaGuy", "", 2);
+                    if (initial.style || initial.manage.containsKey("elitemobs"))
+                        next.intro = "EliteMobs works on its own. Some of our best\ncontent needs extra plugins for advanced features.";
+                    for (String target : targets)
                         next.choices.add(new SetupPage.Choice(target, name(target), initial.benefit(target), selected.contains(target)));
-                    button(next, "install", one ? "§aInstall for free" : "§aInstall selected", Material.EMERALD,
-                            (one ? name(slug) + " · " + initial.benefit(slug) + "\n" : "") + "Save setup and download. Restart when ready.", this::commit);
+                    button(next, "install", "§aInstall selected", Material.EMERALD,
+                            "Save setup and download the selected plugins. They start on the next server restart.", this::commit);
                     button(next, "skip", "Save & skip", Material.GRAY_DYE, "Save setup without installing plugins", () -> {
                         selected.clear();
                         commit();
                     });
+                    button(next, "preview", "§bView plugins online", Material.MAP,
+                            "Read about each plugin before installing", () -> preview(false));
+                    if (disguises) disguiseButton(next);
                 }
                 case ACCOUNT -> {
                     account();
@@ -431,6 +471,35 @@ final class SetupWizard implements Listener {
                 position--;
                 render();
             });
+            show(next);
+        }
+
+        void disguiseButton(SetupPage next) {
+            button(next, "disguises", "§bLibsDisguises Free", Material.PLAYER_HEAD,
+                    "Highly recommended for NPC disguises. Optional download from Spigot.", () -> preview(true));
+        }
+
+        void preview(boolean external) {
+            actions.clear();
+            browsing = true;
+            var next = new SetupPage(title(), external ? "Highly recommended · LibsDisguises" : "View plugins online",
+                    external ? "Give NPCs custom appearances. The free version on Spigot is enough for EliteMobs.\n\n"
+                            + "This optional plugin is installed separately."
+                            + (packetEvents ? "\nIt also requires PacketEvents." : "")
+                            : "Open a plugin page on Nightbreak.io.\nYour selections stay here.", 1);
+            next.preview = true;
+            if (external) {
+                next.link("§bLibsDisguises Free · Spigot", NightbreakPluginCatalog.find("libsdisguises").orElseThrow().publicPageUrl(),
+                        "Get the free version on Spigot");
+                if (packetEvents) next.link("§bPacketEvents · Modrinth", NightbreakPluginCatalog.find("packetevents").orElseThrow().publicPageUrl(),
+                        "Required by LibsDisguises");
+            } else {
+                for (String slug : targets) {
+                    var entry = NightbreakPluginCatalog.find(slug).orElseThrow();
+                    next.link("§b" + entry.displayName(), entry.publicPageUrl(), initial.benefit(slug));
+                }
+            }
+            button(next, "back", "Back", Material.ARROW, "Keep my choices", this::render);
             show(next);
         }
 
@@ -521,9 +590,12 @@ final class SetupWizard implements Listener {
                 return;
             }
             release();
-            boolean restart = !installed.isEmpty() || !language.isEmpty() && !language.equals("english") || !style.isEmpty();
-            summary = "§aSetup saved." + (installed.isEmpty() ? "" : " §fDownloaded " + String.join(", ", installed) + ".")
-                    + (restart ? " §fRestart when ready." : "")
+            boolean translation = !language.isEmpty() && !language.equals("english");
+            summary = "§aSetup saved." + (installed.isEmpty() ? "" : " §f" + installed.size()
+                    + (installed.size() == 1 ? " plugin downloaded." : " plugins downloaded."))
+                    + (!installed.isEmpty() ? "\n§fRestart the server to load " + (installed.size() == 1 ? "it" : "them")
+                    + (translation ? " and apply the language." : ".")
+                    : translation ? "\n§fRestart the server to apply the language." : "")
                     + (failed.isEmpty() ? "" : "\n§eCheck /nightbreak plugins for " + String.join(", ", failed) + ".");
             if (steps.contains(Step.ACCOUNT) && !SetupContent.linked() && player.hasPermission("nightbreak.login")) {
                 position = steps.indexOf(Step.ACCOUNT);
@@ -802,6 +874,7 @@ final class SetupWizard implements Listener {
                 if (plan(player).suggestions.containsKey(slug))
                     NightbreakPluginInstaller.downloadPluginAsync(plugin, entry, player, null);
             });
+            next.link("§bView online", entry.publicPageUrl(), "Read about " + name(slug));
             button(next, "hide", "Hide this suggestion", Material.GRAY_DYE, "Hide it for this server", () -> {
                 if (player.hasPermission("nightbreak.install")) state.update(s -> s.set("declined." + slug, true));
                 overview();

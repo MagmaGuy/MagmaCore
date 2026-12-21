@@ -117,11 +117,16 @@ final class SetupPlan {
                 .stream().anyMatch(Bukkit.getPluginManager()::isPluginEnabled);
     }
 
+    static boolean additional(String slug) {
+        return slug.equals("resurrectionchest");
+    }
+
     private static int priority(String slug) {
         return switch (slug) {
             case "freeminecraftmodels" -> 0;
             case "resourcepackmanager" -> 1;
             case "betterstructures" -> 2;
+            case "resurrectionchest" -> 4;
             default -> 3;
         };
     }
@@ -132,6 +137,7 @@ final class SetupPlan {
                     ? "Free 3D models & mage class" : "Free 3D models";
             case "resourcepackmanager" -> "Automatic resource packs";
             case "betterstructures" -> "Elite boss shrines (free pack)";
+            case "resurrectionchest" -> "Death chests";
             case "elitemobs" -> "Elite bosses, dungeons and loot";
             default -> String.join(", ", suggestions.get(slug));
         };

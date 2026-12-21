@@ -98,6 +98,10 @@ public final class NightbreakCatalogMenu {
     }
 
     public static void sendLoginSuccess(CommandSender sender, JavaPlugin plugin, String accountName) {
+        if (sender instanceof Player) {
+            sender.sendMessage(SetupCopy.LINKED);
+            return;
+        }
         Logger.sendSimpleMessage(sender, NightbreakSetupMenuHelper.getSeparator());
         Logger.sendSimpleMessage(sender, "<g:#77dd77:#d4ff9d>This server is connected.</g>");
         if (accountName != null && !accountName.isBlank()) {
