@@ -2,6 +2,11 @@ package com.magmaguy.magmacore.nightbreak;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.magmaguy.magmacore.util.SpigotMessage;
+import net.md_5.bungee.api.ChatColor;
+import net.md_5.bungee.api.chat.BaseComponent;
+import net.md_5.bungee.api.chat.ClickEvent;
+import net.md_5.bungee.api.chat.hover.content.Text;
 import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
@@ -77,6 +82,22 @@ class SetupDialogTest {
         assertTrue(SetupCopy.invitation(1, "", false).contains("install it with"));
         assertFalse(SetupCopy.invitation(0, "", false).contains("one click"));
         assertFalse(SetupCopy.invitation(-1, "", false).contains("minutes"));
+    }
+
+    @Test void signInHoverUsesGrayTextAndLeavesTheLinkIntact() {
+        String url = "https://nightbreak.io/account/?a=1&b=2";
+        String hint = "Click to sign in and approve this server.";
+        var link = SpigotMessage.hoverLinkMessage("&9&nNightbreak", "&7" + hint, url);
+        var hover = (Text) link.getHoverEvent().getContents().getFirst();
+        var parts = (BaseComponent[]) hover.getValue();
+        assertEquals(hint, BaseComponent.toPlainText(parts));
+        assertEquals(ChatColor.GRAY, parts[0].getColor());
+        assertEquals(ClickEvent.Action.OPEN_URL, link.getClickEvent().getAction());
+        assertEquals(url, link.getClickEvent().getValue());
+    }
+
+    @Test void linkConfirmationPointsToPluginManagement() {
+        assertTrue(SetupCopy.LINKED.startsWith("§aNightbreak account linked! "));
         assertTrue(SetupCopy.LINKED.contains("/nightbreak"));
         assertTrue(SetupCopy.LINKED.contains("/nb"));
         assertFalse(SetupCopy.LINKED.contains("logout"));

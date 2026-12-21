@@ -31,19 +31,19 @@ public class SpigotMessage {
     public static TextComponent hoverMessage(String message, String hoverMessage) {
         TextComponent textComponent = simpleMessage(message);
         textComponent.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                new Text(TextComponent.fromLegacyText(hoverMessage))));
+                new Text(MiniMessageParser.parse(hoverMessage))));
         return textComponent;
     }
 
     public static TextComponent commandHoverMessage(String message, String hoverMessage, String commandString) {
-        TextComponent textComponent = hoverMessage(message, ChatColorConverter.convert(hoverMessage));
+        TextComponent textComponent = hoverMessage(message, hoverMessage);
         if (!commandString.isEmpty())
             textComponent.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, commandString));
         return textComponent;
     }
 
     public static TextComponent suggestHoverMessage(String message, String hoverMessage, String commandString) {
-        TextComponent textComponent = hoverMessage(message, ChatColorConverter.convert(hoverMessage));
+        TextComponent textComponent = hoverMessage(message, hoverMessage);
         if (!commandString.isEmpty())
             textComponent.setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, commandString));
         return textComponent;
