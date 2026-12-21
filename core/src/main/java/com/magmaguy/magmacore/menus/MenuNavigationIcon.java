@@ -12,6 +12,7 @@ public enum MenuNavigationIcon {
     BACK(Material.OAK_DOOR, "back"),
     SEARCH(Material.SPYGLASS, "search"),
     FILTER(Material.HOPPER, "filter"),
+    TYPES(Material.CHEST, "types"),
     CLEAR(Material.MILK_BUCKET, "gray_x");
 
     private final Material fallback;

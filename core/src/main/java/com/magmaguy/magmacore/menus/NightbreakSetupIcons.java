@@ -33,7 +33,7 @@ public final class NightbreakSetupIcons {
         additionalResourcePackAvailable = supplier == null ? () -> false : supplier;
     }
 
-    static boolean hasUsableResourcePack() {
+    public static boolean hasUsableResourcePack() {
         try {
             if (Bukkit.getPluginManager().isPluginEnabled("ResourcePackManager")) return true;
         } catch (Exception | LinkageError ignored) {
