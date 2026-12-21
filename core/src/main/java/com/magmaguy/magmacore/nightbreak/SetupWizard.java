@@ -1,5 +1,6 @@
 package com.magmaguy.magmacore.nightbreak;
 
+import com.google.gson.JsonParser;
 import com.magmaguy.magmacore.dialog.DialogManager;
 import com.magmaguy.magmacore.util.SpigotMessage;
 import org.bukkit.Bukkit;
@@ -111,7 +112,7 @@ final class SetupWizard implements Listener {
         if (request.getFirst().equals("explore"))
             session.admin.explore(request.subList(2, request.size()), request.get(1));
         else if (request.get(2).equals("help")) new SetupGuide(session.admin, request.get(1)).help(0);
-        else session.admin.guide(request.get(1));
+        else new SetupGuide(session.admin, request.get(1), () -> session.backToParent(session::overview)).home();
         return true;
     }
 
@@ -154,6 +155,7 @@ final class SetupWizard implements Listener {
 
     void command(Player player, List<String> args) {
         String verb = args.isEmpty() ? "" : args.getFirst().toLowerCase(Locale.ROOT);
+        if (verb.equals("inventory") && args.size() == 1) verb = "";
         var plan = plan(player);
         if (plan.pending.isEmpty() && plan.manage.isEmpty() && plan.changelogs.isEmpty() && plan.notices.isEmpty() && plan.content.isEmpty()
                 && !player.hasPermission("nightbreak.plugins")
@@ -276,6 +278,7 @@ final class SetupWizard implements Listener {
         final boolean inventory;
         final SetupPlan initial;
         final SetupAdministration admin;
+        final SetupNavigation parent;
         final List<Step> steps = new ArrayList<>();
         final Set<String> selected = new LinkedHashSet<>();
         final List<String> installed = new ArrayList<>();
@@ -291,11 +294,13 @@ final class SetupWizard implements Listener {
         boolean worldEdit;
         Set<String> missingLinks = Set.of();
         boolean browsing;
+        boolean startedFromOverview;
         DestinationReturn destinationReturn;
 
         Session(Player player, boolean inventory, SetupPlan initial) {
             this.player = player;
-            this.inventory = inventory || !dialogClicks;
+            parent = SetupNavigation.current(player);
+            this.inventory = inventory || !dialogClicks || parent != null && parent.inventory();
             this.initial = initial;
             this.admin = new SetupAdministration(this, plugin, state);
             language = initial.language;
@@ -379,6 +384,10 @@ final class SetupWizard implements Listener {
         }
 
         void begin() {
+            if (!steps.isEmpty()) {
+                render();
+                return;
+            }
             if (initial.pending.isEmpty() && !initial.optionalSetup) {
                 setup();
                 return;
@@ -476,7 +485,7 @@ final class SetupWizard implements Listener {
                     externalButtons(next);
                 }
                 case ACCOUNT -> {
-                    account();
+                    account(true);
                     return;
                 }
                 default -> throw new IllegalStateException();
@@ -485,6 +494,8 @@ final class SetupWizard implements Listener {
                 position--;
                 render();
             });
+            else if (startedFromOverview)
+                button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
             show(next);
         }
 
@@ -668,7 +679,10 @@ final class SetupWizard implements Listener {
         void home(SetupPlan view, Set<String> missing) {
             var next = new SetupPage("Server", "Nightbreak plugins", "", 1);
             if (!view.pending.isEmpty())
-                button(next, "setup", "§aFinish first-time setup", Material.WRITABLE_BOOK, "Resume setup", this::begin);
+                button(next, "setup", "§aFinish first-time setup", Material.WRITABLE_BOOK, "Resume setup", () -> {
+                    startedFromOverview = true;
+                    begin();
+                });
             if (!view.notices.isEmpty())
                 button(next, "attention", "§eNeeds attention (" + view.notices.size() + ")", Material.REDSTONE_TORCH,
                         "Check configuration and see how to fix it", admin::attention);
@@ -689,7 +703,7 @@ final class SetupWizard implements Listener {
                 button(next, "changelogs", "§bChangelogs", Material.WRITTEN_BOOK, "Read changelogs or turn off reminders", this::changelogs);
             if (player.hasPermission("nightbreak.plugins"))
                 button(next, "plugins", "§bSee all of MagmaGuy's plugins", Material.COMPASS,
-                        "Find more plugins and install them for free", () -> run("nightbreak plugins"));
+                        "Find more plugins and install them for free", () -> openMenu("Nightbreak", this::overview, "nightbreak plugins"));
             if (suggestionsAllowed(view))
                 view.recommendations.plugins().keySet().stream().filter(missing::contains).findFirst().ifPresent(slug ->
                         button(next, "suggest", "§a" + view.benefit(slug), Material.EMERALD,
@@ -732,13 +746,13 @@ final class SetupWizard implements Listener {
                 if (fresh > 0) label += " §a· " + fresh + " new";
                 button(next, slug, label, icon(slug), "Open /" + root + " setup"
                         + (count == null ? "" : "\n" + count + (count == 1 ? " pack" : " packs") + " not installed."),
-                        () -> run(root + " setup"));
+                        () -> openMenu("plugin setup", this::setup, root + " setup"));
             });
             if (missing && linked) {
                 downloads.button(next, true, this::setup);
             } else if (missing && player.hasPermission("nightbreak.login")) {
                 button(next, "link", "§aLink account to install all", Material.EMERALD,
-                        "Link for free to install all the packs you have access to.", this::account);
+                        "Link for free to install all the packs you have access to.", () -> account(false));
             }
             if (!counts.isEmpty()) exploreButton(next, this::setup);
             if (!counts.isEmpty())
@@ -836,10 +850,14 @@ final class SetupWizard implements Listener {
         }
 
         void updates() {
+            updates(0);
+        }
+
+        void updates(int requestedPage) {
             actions.clear();
             var view = snapshot();
             var downloads = new SetupDownloads(this, view, plugin);
-            downloads.updates(() -> updateRows(view, downloads, 0));
+            downloads.updates(() -> updateRows(view, downloads, downloads.clampPage(requestedPage)));
         }
 
         void updateRows(SetupPlan view, SetupDownloads downloads, int page) {
@@ -872,11 +890,11 @@ final class SetupWizard implements Listener {
                 }
                 button(next, slug, "§e" + name(slug) + " §7· §f" + update.label(),
                         icon(slug), (update.version() == null ? "" : "Plugin " + update.version() + "\n")
-                                + (update.packs() > 0 ? "Review pack updates" : "Review plugin update"), () -> {
-                            end("");
+                        + (update.packs() > 0 ? "Review pack updates" : "Review plugin update"),
+                        () -> openMenu("updates", () -> updates(page), () -> {
                             if (!Boolean.TRUE.equals(update.owner().call(player, "reviewUpdates", Boolean.toString(update.packs() > 0))))
                                 player.performCommand(view.manage.get(slug) + " setup");
-                        });
+                        }));
             });
             downloads.packRows(next, page, index -> updateRows(view, downloads, index));
             button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
@@ -889,7 +907,7 @@ final class SetupWizard implements Listener {
             var next = new SetupPage("Changelogs", view.changelogs.isEmpty() ? "No new changelogs" : "New changelogs",
                     view.changelogsMuted ? "Changelog reminders are off for you." : "", 1);
             view.changelogs.forEach((slug, notes) -> button(next, slug, name(slug),
-                    Material.PAPER, "Read changelogs", () -> run(notes.split(" ")[0])));
+                    Material.PAPER, "Read changelogs", () -> readChangelogs(slug, notes)));
             button(next, "reminders", view.changelogsMuted ? "§aTurn on changelog reminders" : "§cNever show changelogs again",
                     view.changelogsMuted ? Material.BELL : Material.GRAY_DYE,
                     "Only affects your changelog reminders across all plugins.", () -> {
@@ -897,6 +915,51 @@ final class SetupWizard implements Listener {
                         overview();
                     });
             button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
+            show(next);
+        }
+
+        @SuppressWarnings("unchecked")
+        void readChangelogs(String slug, String notes) {
+            var peer = NightbreakSetup.peers().stream().filter(p -> p.slug().equals(slug)).findFirst();
+            if (peer.isEmpty()) {
+                changelogs();
+                return;
+            }
+            var data = peer.get().call(player, "changelog", notes, Boolean.toString(inventory));
+            if (!(data instanceof Map<?, ?> labels)) {
+                // Older participants still own their standalone changelog command.
+                run(notes.split(" ")[0]);
+                return;
+            }
+            if (labels.isEmpty()) {
+                changelogs();
+                return;
+            }
+            var contents = (Map<String, String>) labels;
+            var pages = inventory ? SetupPage.textPages(contents.getOrDefault("omitted", "") + "\n" + contents.get("text")) : List.<String>of();
+            changelogPage(slug, notes, contents, pages, 0);
+        }
+
+        void changelogPage(String slug, String notes, Map<String, String> contents, List<String> pages, int index) {
+            actions.clear();
+            String title = "Changelogs" + (pages.size() > 1 ? "  §b" + (index + 1) + "/" + pages.size() : "");
+            var next = new SetupPage(title, contents.get("title"),
+                    inventory ? pages.get(index) : contents.getOrDefault("omitted", ""), 1);
+            if (!inventory) JsonParser.parseString(contents.get("sections")).getAsJsonArray().forEach(next.sections::add);
+            if (index > 0) button(next, "previous", "Previous page", Material.ARROW, "",
+                    () -> changelogPage(slug, notes, contents, pages, index - 1));
+            if (index + 1 < pages.size()) button(next, "next", "Next page", Material.ARROW, "",
+                    () -> changelogPage(slug, notes, contents, pages, index + 1));
+            for (String action : List.of("dismiss", "disable")) {
+                boolean dismiss = action.equals("dismiss");
+                button(next, action, contents.get(action), dismiss ? Material.LIME_DYE : Material.GRAY_DYE,
+                        dismiss ? "" : contents.get("tooltip"), () -> {
+                            if (notes.equals(snapshot().changelogs.get(slug)))
+                                player.performCommand(notes.split(" ")[0] + " " + action);
+                            changelogs();
+                        });
+            }
+            button(next, "back", "Back", Material.ARROW, "Changelogs", this::changelogs);
             show(next);
         }
 
@@ -925,12 +988,40 @@ final class SetupWizard implements Listener {
             show(next);
         }
 
+        void backToParent(Runnable fallback) {
+            if (parent == null) fallback.run();
+            else {
+                end("");
+                parent.back().run();
+            }
+        }
+
+        void openMenu(String label, Runnable previous, String command) {
+            openMenu(label, previous, () -> player.performCommand(command));
+        }
+
+        /** Leave no active dialog behind while a plugin owns the screen. Only its Back button resumes it. */
+        void openMenu(String label, Runnable previous, Runnable open) {
+            end("");
+            actions.clear();
+            var route = SetupNavigation.child(parent, label, inventory, () -> {
+                if (!player.isOnline() || sessions.containsKey(player.getUniqueId())) return;
+                if (closed || !NightbreakSetup.presenting(SetupWizard.this) || System.currentTimeMillis() >= expires) {
+                    NightbreakSetup.command(player, inventory ? new String[]{"inventory"} : new String[0]);
+                    return;
+                }
+                sessions.put(player.getUniqueId(), this);
+                runAction(previous);
+            });
+            SetupNavigation.open(plugin, player, route, open);
+        }
+
         void run(String command) {
             end("");
             player.performCommand(command);
         }
 
-        void account() {
+        void account(boolean afterSave) {
             actions.clear();
             if (plan(player).content.isEmpty()) {
                 end("§7No content to manage here.");
@@ -946,10 +1037,10 @@ final class SetupWizard implements Listener {
                     return;
                 }
                 int count = free == null ? -1 : plan(player).packs(player, free).size();
-                var next = new SetupPage(steps.isEmpty() ? "Account" : title(), "Easily install content",
+                var next = new SetupPage(afterSave ? title() : "Account", "Easily install content",
                         SetupCopy.invitation(count, summary, worldEdit), 2);
                 if (player.hasPermission("nightbreak.login")) {
-                    if (!steps.isEmpty()) state.update(settings -> settings.set("accountOffered", true));
+                    if (afterSave) state.update(settings -> settings.set("accountOffered", true));
                     button(next, "link", "§aLink free account", Material.EMERALD,
                             SetupCopy.invitation(count, "", false), () -> {
                                 end("");
@@ -957,7 +1048,7 @@ final class SetupWizard implements Listener {
                             });
                 }
                 next.link(count == 0 ? "§bBrowse content" : "§cI'll do it manually", snapshot().contentUrl(), "Browse packs on Nightbreak.io");
-                if (steps.isEmpty()) button(next, "back", "Back", Material.ARROW, "Plugin setup", this::setup);
+                if (!afterSave) button(next, "back", "Back", Material.ARROW, "Plugin setup", this::setup);
                 else button(next, "exit", "Finish for now", Material.OAK_DOOR, "Return with /nightbreak setup", () -> end(""));
                 if (worldEdit) next.link("§bGet WorldEdit", NightbreakPluginCatalog.find("worldedit").orElseThrow().downloadPageUrl(),
                         "BetterStructures needs WorldEdit before you restart.");

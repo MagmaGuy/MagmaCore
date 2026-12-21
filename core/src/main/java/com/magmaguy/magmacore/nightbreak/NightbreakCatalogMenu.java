@@ -22,9 +22,25 @@ public final class NightbreakCatalogMenu {
     }
 
     public static void openGlobalCatalog(JavaPlugin ownerPlugin, Player player) {
+        if (!player.hasPermission("nightbreak.plugins")) return;
+        var parent = SetupNavigation.current(player);
+        if (parent == null && NightbreakSetup.participating()) {
+            var home = SetupNavigation.child(null, "Nightbreak", NightbreakSetup.inventoryClient(player),
+                    () -> NightbreakSetup.command(player, new String[0]));
+            SetupNavigation.open(ownerPlugin, player, home, () -> globalCatalog(ownerPlugin, player, home));
+        } else globalCatalog(ownerPlugin, player, parent);
+    }
+
+    private static void globalCatalog(JavaPlugin ownerPlugin, Player player, SetupNavigation parent) {
+        var catalog = SetupNavigation.child(parent, "plugin catalog", parent != null && parent.inventory(),
+                () -> {
+                    if (ownerPlugin.isEnabled() && player.hasPermission("nightbreak.plugins"))
+                        SetupNavigation.open(ownerPlugin, player, parent, () -> globalCatalog(ownerPlugin, player, parent));
+                    else if (parent != null) parent.back().run();
+                });
         List<ContentPackage> packages = NightbreakPluginCatalog.entries().stream()
                 .filter(entry -> NightbreakPluginInstaller.released(entry.slug()))
-                .map(entry -> (ContentPackage) new CatalogEntryPackage(ownerPlugin, entry, null, List.of()))
+                .map(entry -> (ContentPackage) new CatalogEntryPackage(ownerPlugin, entry, null, List.of(), catalog))
                 .toList();
 
         new SetupMenuBuilder(ownerPlugin, player)
@@ -45,9 +61,16 @@ public final class NightbreakCatalogMenu {
         }
 
         List<ContentPackage> packages = new ArrayList<>();
+        var parent = SetupNavigation.current(player);
+        var catalog = SetupNavigation.child(parent, "recommendations", parent != null && parent.inventory(),
+                () -> {
+                    if (ownerPlugin.isEnabled() && (player.hasPermission(spec.setupPermission()) || player.hasPermission(spec.adminPermission())))
+                        SetupNavigation.open(ownerPlugin, player, parent, () -> openRecommendations(ownerPlugin, player, spec));
+                    else if (parent != null) parent.back().run();
+                });
         for (NightbreakPluginCatalog.Recommendation recommendation : NightbreakPluginCatalog.recommendationsFor(ownerEntry.slug())) {
             recommendation.entry().ifPresent(entry ->
-                    packages.add(new CatalogEntryPackage(ownerPlugin, entry, recommendation.relationType(), recommendation.dependencyNotes())));
+                    packages.add(new CatalogEntryPackage(ownerPlugin, entry, recommendation.relationType(), recommendation.dependencyNotes(), catalog)));
         }
 
         new SetupMenuBuilder(ownerPlugin, player)
@@ -181,15 +204,18 @@ public final class NightbreakCatalogMenu {
         private final NightbreakPluginCatalog.Entry entry;
         private final NightbreakPluginCatalog.RelationType relationType;
         private final List<NightbreakPluginCatalog.Recommendation> dependencyNotes;
+        private final SetupNavigation catalog;
 
         private CatalogEntryPackage(JavaPlugin ownerPlugin,
                                     NightbreakPluginCatalog.Entry entry,
                                     NightbreakPluginCatalog.RelationType relationType,
-                                    List<NightbreakPluginCatalog.Recommendation> dependencyNotes) {
+                                    List<NightbreakPluginCatalog.Recommendation> dependencyNotes,
+                                    SetupNavigation catalog) {
             this.ownerPlugin = ownerPlugin;
             this.entry = entry;
             this.relationType = relationType;
             this.dependencyNotes = dependencyNotes == null ? List.of() : List.copyOf(dependencyNotes);
+            this.catalog = catalog;
         }
 
         @Override
@@ -257,7 +283,7 @@ public final class NightbreakCatalogMenu {
             if (NightbreakPluginCatalog.isInstalled(entry)) {
                 String setupCommand = NightbreakPluginCatalog.setupCommand(entry);
                 if (!setupCommand.isBlank()) {
-                    Bukkit.dispatchCommand(player, setupCommand.substring(1));
+                    SetupNavigation.open(ownerPlugin, player, catalog, () -> Bukkit.dispatchCommand(player, setupCommand.substring(1)));
                     return;
                 }
             }

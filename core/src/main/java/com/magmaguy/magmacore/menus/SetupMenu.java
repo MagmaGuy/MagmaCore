@@ -39,6 +39,8 @@ public class SetupMenu {
     private final NightbreakPluginSpec spec;
     private final MenuButton bulk;
     private final Inventory inventory;
+    private final SetupNavigation parent;
+    private boolean settingsRoot;
     @Getter private int currentPage = 1;
     private SetupMenuFilter category;
     private Status status = Status.ALL;
@@ -48,7 +50,13 @@ public class SetupMenu {
     private int confirmSlot;
 
     private enum Screen { PACKS, CATEGORY, STATUS, SETTINGS, DISABLE }
-    private record Position(int page, String category, Status status, long expires) {}
+    private record Position(int page, String category, Status status) {
+        void remember(Player player, JavaPlugin plugin, long ttl) {
+            player.setMetadata(RETURN_TO, new FixedMetadataValue(plugin,
+                    new PendingReturn(this, System.currentTimeMillis() + ttl)));
+        }
+    }
+    private record PendingReturn(Position position, long expires) {}
 
     private enum Status {
         ALL("All statuses", Material.CHEST),
@@ -147,9 +155,13 @@ public class SetupMenu {
         this.toolbarButtons = toolbarButtons == null ? List.of() : List.copyOf(toolbarButtons);
         this.spec = spec;
         this.bulk = bulk;
+        this.parent = SetupNavigation.current(player);
         this.inventory = Bukkit.createInventory(player, 45, title);
         if (spec != null) {
-            if (!spec.hasContentPackages()) screen = Screen.SETTINGS;
+            if (!spec.hasContentPackages()) {
+                screen = Screen.SETTINGS;
+                settingsRoot = true;
+            }
             else restorePosition();
         }
         draw();
@@ -159,15 +171,15 @@ public class SetupMenu {
 
     // Only resume after a pack action. A normal close starts fresh. Store no menu or pack references.
     private void rememberPosition() {
-        var position = new Position(currentPage, categoryName(), status, System.currentTimeMillis() + 300_000);
-        player.setMetadata(RETURN_TO, new FixedMetadataValue(ownerPlugin, position));
+        new Position(currentPage, categoryName(), status).remember(player, ownerPlugin, 300_000);
     }
 
     private void restorePosition() {
         for (var value : player.getMetadata(RETURN_TO)) {
             if (value.getOwningPlugin() != ownerPlugin) continue;
             player.removeMetadata(RETURN_TO, ownerPlugin);
-            if (value.value() instanceof Position position && position.expires > System.currentTimeMillis()) {
+            if (value.value() instanceof PendingReturn pending && pending.expires > System.currentTimeMillis()) {
+                var position = pending.position;
                 currentPage = position.page;
                 status = position.status;
                 category = findCategory(position.category);
@@ -223,7 +235,50 @@ public class SetupMenu {
     }
 
     private void control(int slot, MenuButton button) {
-        put(slot, button instanceof ContentPackage p ? p.getItemstack() : button.getItemStack(), () -> button.onClick(player));
+        put(slot, button instanceof ContentPackage p ? p.getItemstack() : button.getItemStack(), () -> {
+            if (spec != null && screen == Screen.SETTINGS)
+                openChild(() -> button.onClick(player));
+            else button.onClick(player);
+        });
+    }
+
+    // Keep filters and the caller, never the old inventory, items or pack instances.
+    private void openChild(Runnable open) {
+        var position = new Position(currentPage, categoryName(), status);
+        Runnable restore = restoreAction(player, ownerPlugin, spec, position, screen, settingsRoot, parent);
+        String label = screen == Screen.SETTINGS ? spec.displayName() + " settings" : "packs";
+        // A review can be closed with Escape. Only persist its filters if the admin actually leaves to link.
+        Player viewer = player;
+        JavaPlugin plugin = ownerPlugin;
+        var route = SetupNavigation.child(parent, label, parent != null && parent.inventory(), restore,
+                () -> position.remember(viewer, plugin, 300_000));
+        SetupNavigation.open(ownerPlugin, player, route, open);
+    }
+
+    private static Runnable restoreAction(Player player, JavaPlugin plugin, NightbreakPluginSpec spec,
+                                          Position position, Screen screen, boolean settingsRoot, SetupNavigation parent) {
+        return () -> {
+            if (!player.isOnline()) return;
+            if (!plugin.isEnabled() || !player.hasPermission(spec.setupPermission()) && !player.hasPermission(spec.adminPermission())) {
+                if (parent != null) parent.back().run();
+                return;
+            }
+            SetupNavigation.open(plugin, player, parent, () -> player.performCommand(spec.rootCommand() + " setup"));
+            var menu = setupMenus.get(player.getOpenInventory().getTopInventory());
+            if (menu == null || menu.ownerPlugin != plugin || menu.spec == null) return;
+            menu.currentPage = position.page;
+            menu.category = menu.findCategory(position.category);
+            menu.status = position.status;
+            menu.settingsRoot = settingsRoot;
+            menu.show(screen);
+        };
+    }
+
+    private void returnButton(int slot) {
+        put(slot, MenuNavigationIcon.BACK.item("§fBack to " + parent.label()), () -> {
+            player.closeInventory();
+            parent.back().run();
+        });
     }
 
     private SetupMenuFilter findCategory(String name) {
@@ -254,18 +309,19 @@ public class SetupMenu {
         }
         button(6, Material.EMERALD, "&aReview downloads (" + ids.size() + ")", () -> {
             if (!permitted()) return;
-            rememberPosition();
             player.closeInventory();
-            NightbreakSetup.reviewPacks(player, ids, filter);
+            openChild(() -> NightbreakSetup.reviewPacks(player, ids, filter));
         }, "&7" + filter, "&7Includes all matching pages.", "&7Plugin updates are separate.");
     }
 
     public static void openUpdates(Player player, JavaPlugin plugin, String root, boolean packs) {
-        player.setMetadata(RETURN_TO, new FixedMetadataValue(plugin,
-                new Position(1, "", packs ? Status.UPDATES : Status.ALL, System.currentTimeMillis() + 5000)));
+        new Position(1, "", packs ? Status.UPDATES : Status.ALL).remember(player, plugin, 5000);
         player.performCommand(root + " setup");
         var menu = setupMenus.get(player.getOpenInventory().getTopInventory());
-        if (!packs && menu != null && menu.ownerPlugin == plugin) menu.show(Screen.SETTINGS);
+        if (!packs && menu != null && menu.ownerPlugin == plugin && menu.spec != null) {
+            menu.settingsRoot = menu.parent != null || !menu.spec.hasContentPackages();
+            menu.show(Screen.SETTINGS);
+        }
     }
 
     private void reset() {
@@ -279,14 +335,16 @@ public class SetupMenu {
         var visible = categoryPacks().stream().filter(pack -> status.matches(pack, newPacks)).toList();
         int pages = Math.max(1, (visible.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         currentPage = Math.clamp(currentPage, 1, pages);
-        if (currentPage > 1) button(0, Material.ARROW, "&fPrevious page", () -> { currentPage--; draw(); });
-        if (currentPage < pages) button(8, Material.ARROW, "&fNext page", () -> { currentPage++; draw(); });
+        if (currentPage > 1) put(0, MenuNavigationIcon.PREVIOUS.item("§fPrevious page"), () -> { currentPage--; draw(); });
+        if (currentPage < pages) put(8, MenuNavigationIcon.NEXT.item("§fNext page"), () -> { currentPage++; draw(); });
         if (spec == null) {
             control(1, infoButton);
+            if (parent != null && currentPage == 1) returnButton(0);
             if (!groups.filters().isEmpty()) categoryButton();
             for (int i = 0; i < Math.min(toolbarButtons.size(), 5); i++) control(3 + i, toolbarButtons.get(i));
         } else {
-            nightbreak();
+            if (parent != null) returnButton(1);
+            else nightbreak();
             if (!groups.filters().isEmpty()) categoryButton();
             button(3, Material.HOPPER, "&bStatus &7· &f" + status.label, () -> show(Screen.STATUS),
                     "&7Filter by installation or update status.");
@@ -343,7 +401,7 @@ public class SetupMenu {
     }
 
     private void back() {
-        button(0, Material.ARROW, "&fBack to packs", () -> show(Screen.PACKS));
+        put(0, MenuNavigationIcon.BACK.item("§fBack to packs"), () -> show(Screen.PACKS));
     }
 
     private void categories() {
@@ -377,7 +435,8 @@ public class SetupMenu {
     }
 
     private void settings() {
-        if (spec.hasContentPackages()) back();
+        if (settingsRoot && parent != null) returnButton(0);
+        else if (spec.hasContentPackages()) back();
         nightbreak();
         control(4, infoButton);
         int slot = 13 - (toolbarButtons.size() - 1);

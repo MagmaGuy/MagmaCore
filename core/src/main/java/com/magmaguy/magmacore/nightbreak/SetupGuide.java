@@ -52,8 +52,9 @@ final class SetupGuide {
         };
         var next = ui.page(name(slug), name(slug), about);
         var count = view.missingCounts(player).get(slug);
-        command(next, "Setup" + (count != null && count > 0 ? " §b(" + count + " missing)" : ""),
-                Material.COMPARATOR, "Open plugin settings and content", root + " setup");
+        ui.add(next, "Setup" + (count != null && count > 0 ? " §b(" + count + " missing)" : ""),
+                Material.COMPARATOR, "Open plugin settings and content",
+                () -> session.openMenu("guide", this::home, root + " setup"));
         switch (slug) {
             case "betterstructures" -> {
                 if (player.hasPermission("betterstructures.*")) {
@@ -65,7 +66,7 @@ final class SetupGuide {
             }
             case "elitemobs" -> destinationsButton(next, this::home);
             case "freeminecraftmodels" -> {
-                if (player.hasPermission("freeminecraftmodels.menu")) discovery(next);
+                if (player.hasPermission("freeminecraftmodels.menu")) models(next, this::home);
             }
             case "eternaltd" -> maps(next, this::home);
             case "resourcepackmanager" -> {
@@ -76,7 +77,7 @@ final class SetupGuide {
                 command(next, "Check destinations", Material.COMPASS, "Show cannon status in chat", "wc status");
             }
         }
-        ui.add(next, "Settings", Material.REDSTONE, "Nightbreak settings and notifications", ui::settings);
+        ui.add(next, "Settings", Material.REDSTONE, "Nightbreak settings and notifications", () -> ui.settingsFrom(this::home));
         ui.add(next, "Help", Material.BOOK, "View commands and support", () -> help(0));
         ui.show(next, back);
     }
@@ -90,7 +91,7 @@ final class SetupGuide {
             }
             case "freeminecraftmodels" -> {
                 if (player.hasPermission("freeminecraftmodels.menu")) {
-                    command(page, "Browse models", Material.ARMOR_STAND, name(slug) + " · Furniture, pets and mounts", "fmm menu");
+                    models(page, back);
                     return;
                 }
             }
@@ -119,6 +120,11 @@ final class SetupGuide {
     private void maps(SetupPage page, Runnable previous) {
         ui.add(page, "Play a map", Material.BOW, name(slug) + " · Choose an in-season level",
                 () -> browse("levels", "Available maps", 0, previous));
+    }
+
+    private void models(SetupPage page, Runnable previous) {
+        ui.add(page, "Browse models", Material.ARMOR_STAND, name(slug) + " · Furniture, pets and mounts",
+                () -> session.openMenu("previous menu", previous, "fmm menu"));
     }
 
     private void destinationsButton(SetupPage page, Runnable previous) {
@@ -156,7 +162,8 @@ final class SetupGuide {
         }
         pagination(next, ids.size(), page, index -> destinations(index, previous));
         if (player.hasPermission("elitemobs.setup"))
-            command(next, "Set up content", Material.COMPARATOR, "Install and manage all EliteMobs packs", "em setup");
+            ui.add(next, "Set up content", Material.COMPARATOR, "Install and manage all EliteMobs packs",
+                    () -> session.openMenu("destinations", () -> destinations(page, previous), "em setup"));
         ui.show(next, previous);
     }
 
@@ -242,7 +249,7 @@ final class SetupGuide {
     }
 
     private void pagination(SetupPage next, int size, int page, IntConsumer open) {
-        if (page > 0) ui.add(next, "Previous page", Material.ARROW, "", () -> open.accept(page - 1));
-        if (page * 6 + 6 < size) ui.add(next, "Next page", Material.ARROW, "", () -> open.accept(page + 1));
+        if (page > 0) session.button(next, "previous", "Previous page", Material.ARROW, "", () -> open.accept(page - 1));
+        if (page * 6 + 6 < size) session.button(next, "next", "Next page", Material.ARROW, "", () -> open.accept(page + 1));
     }
 }

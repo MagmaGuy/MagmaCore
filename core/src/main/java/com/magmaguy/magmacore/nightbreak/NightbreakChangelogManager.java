@@ -368,6 +368,31 @@ public final class NightbreakChangelogManager implements Listener {
         return digest.toString();
     }
 
+    /** Reuse the same digest, literal release bodies and translated controls in the shared inbox. */
+    static Map<String, String> menu(Player player, String expected, boolean inventory) {
+        var manager = active;
+        if (manager == null || !expected.equals(announcement(player))) return Map.of();
+        var view = manager.buildPendingView(manager.pendingPluginFor(player), manager.pendingContentFor(player));
+        var labels = manager.messages;
+        var data = new LinkedHashMap<String, String>();
+        data.put("title", manager.format(labels.dialogTitle()));
+        data.put("dismiss", manager.format(labels.dismissButton()));
+        data.put("disable", manager.format(labels.disableButton()));
+        data.put("tooltip", manager.format(labels.disableTooltip()));
+        if (view.omitted > 0) data.put("omitted", manager.format(labels.omittedDialog(), "$count", Integer.toString(view.omitted)));
+        if (inventory) {
+            var text = new StringBuilder();
+            for (var release : view.releases) text.append(manager.formattedReleaseHeader(release).stripTrailing())
+                    .append('\n').append(displayReleaseText(release)).append('\n');
+            data.put("text", text.toString());
+        } else {
+            var sections = new JsonArray();
+            for (var release : view.releases) sections.add(manager.releaseBody(release));
+            data.put("sections", sections.toString());
+        }
+        return data;
+    }
+
     private void open(Player player) {
         List<NightbreakAccount.PluginChangelog> pending = pendingPluginFor(player);
         Map<TrackedContent, List<NightbreakAccount.PluginChangelog>> pendingContent = pendingContentFor(player);

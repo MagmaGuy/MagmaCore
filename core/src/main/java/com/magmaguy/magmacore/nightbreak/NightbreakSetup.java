@@ -395,6 +395,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
                 yield entries;
             }
             case "help" -> com.magmaguy.magmacore.command.CommandManager.helpFor(player);
+            case "changelog" -> NightbreakChangelogManager.menu(player, request.get(1), Boolean.parseBoolean(request.get(2)));
             case "browse" -> {
                 var values = browsers.get(request.get(1));
                 yield values != null && player.hasPermission(spec.adminPermission()) ? values.get() : List.of();

@@ -1,6 +1,8 @@
 package com.magmaguy.magmacore.nightbreak;
 
+import com.google.gson.JsonElement;
 import com.magmaguy.magmacore.dialog.DialogManager;
+import com.magmaguy.magmacore.menus.MenuNavigationIcon;
 import com.magmaguy.magmacore.util.VersionChecker;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -32,6 +34,7 @@ final class SetupPage implements InventoryHolder {
     final String token = UUID.randomUUID().toString();
     final List<Button> actions = new ArrayList<>();
     final List<Choice> choices = new ArrayList<>();
+    final List<JsonElement> sections = new ArrayList<>();
     final Map<Integer, String> slots = new HashMap<>();
     private final String title;
     private final String heading;
@@ -106,6 +109,7 @@ final class SetupPage implements InventoryHolder {
         // Keep it within the 320 GUI pixels available at Minecraft's largest automatic scale.
         dialog.addBody(PlainMessageBody.of((intro.isBlank() ? "" : "§f" + intro + (compact ? "\n" : "\n\n"))
                 + "§e" + heading + (body.isBlank() ? "" : "\n\n§f" + body)).width(276));
+        for (var section : sections) dialog.addBody(PlainMessageBody.of(section).width(276));
         for (int i = 0; i < choices.size(); i++) {
             Choice choice = choices.get(i);
             String key = "p" + i;
@@ -171,7 +175,14 @@ final class SetupPage implements InventoryHolder {
             int slot = i < 0 ? 45 : buttons.size() > (size > 0 ? 5 : 4) ? 10 + i / 7 * 9 + i % 7
                     : centered(i, buttons.size(), size > 0 ? 4 : 3);
             slots.put(slot, button.id);
-            inventory.setItem(slot, SetupCopy.LANGUAGES.containsKey(button.id) ? languageItem(button)
+            MenuNavigationIcon navigation = switch (button.id) {
+                case "back" -> MenuNavigationIcon.BACK;
+                case "next" -> MenuNavigationIcon.NEXT;
+                case "previous" -> MenuNavigationIcon.PREVIOUS;
+                default -> null;
+            };
+            if (navigation != null) inventory.setItem(slot, navigation.item("§r" + button.label, button.detail));
+            else inventory.setItem(slot, SetupCopy.LANGUAGES.containsKey(button.id) ? languageItem(button)
                     : item(button.icon, button.label, button.detail));
         }
     }
@@ -220,6 +231,34 @@ final class SetupPage implements InventoryHolder {
 
     private static int centered(int index, int count, int row) {
         return row * 9 + 4 + (2 * index - count + 1);
+    }
+
+    /** Keep inventory changelog text readable in the book's tooltip even on a small screen. */
+    static List<String> textPages(String text) {
+        var pages = new ArrayList<String>();
+        var lines = new ArrayList<String>();
+        for (String line : text.strip().split("\\R")) {
+            int start = 0;
+            do {
+                int end = start;
+                for (int i = 0; i < 35 && end < line.length(); i++)
+                    end += Character.charCount(line.codePointAt(end));
+                if (end < line.length()) {
+                    int space = end;
+                    while (space > start && line.charAt(space) != ' ') space--;
+                    if (space > start) end = space;
+                }
+                lines.add(line.substring(start, end));
+                start = end;
+                while (start < line.length() && Character.isWhitespace(line.charAt(start))) start++;
+                if (lines.size() == 8) {
+                    pages.add(String.join("\n", lines));
+                    lines.clear();
+                }
+            } while (start < line.length());
+        }
+        if (!lines.isEmpty()) pages.add(String.join("\n", lines));
+        return pages;
     }
 
     private static ItemStack item(Material material, String name, String detail) {

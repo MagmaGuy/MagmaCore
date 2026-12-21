@@ -156,6 +156,10 @@ final class SetupDownloads {
         return entry == null ? id : entry.title().replaceFirst("(?i)\\s*\\((free|premium)\\)$", "");
     }
 
+    int clampPage(int page) {
+        return Math.clamp(page, 0, Math.max(0, (missing.size() + updates.size() - 1) / PAGE_SIZE));
+    }
+
     // Keep unavailable packs in the review. Only the download selection is filtered by access.
     void packRows(SetupPage page, int index, IntConsumer turn) {
         var ids = new ArrayList<String>();
@@ -220,6 +224,7 @@ final class SetupDownloads {
         if (account == null && session.player.hasPermission("nightbreak.login")) {
             session.button(page, "link", "§aLink account for downloads", Material.EMERALD,
                     "Return to this plugin after linking.", () -> {
+                        if (session.parent != null) session.parent.beforeLink().run();
                         session.end("");
                         NightbreakSetup.link(session.player, plugin, session.inventory, "plugin-" + owner);
                     });
@@ -228,7 +233,8 @@ final class SetupDownloads {
             if (!updates.isEmpty()) button(page, false, retry);
         }
         packRows(page, index, next -> reviewPage(owner, filter, root, retry, next));
-        session.button(page, "back", "Back", Material.ARROW, "Return to your selection", () -> session.run(root + " setup"));
+        session.button(page, "back", "Back", Material.ARROW, "Return to your selection",
+                () -> session.backToParent(() -> session.run(root + " setup")));
         session.show(page);
     }
 }

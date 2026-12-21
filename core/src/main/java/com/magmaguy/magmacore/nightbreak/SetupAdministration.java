@@ -17,13 +17,23 @@ final class SetupAdministration {
     final SetupWizard.Session session;
     private final JavaPlugin plugin;
     private final SetupState state;
+    private final Runnable settingsBack;
     final Player player;
 
     SetupAdministration(SetupWizard.Session session, JavaPlugin plugin, SetupState state) {
+        this(session, plugin, state, session::overview);
+    }
+
+    private SetupAdministration(SetupWizard.Session session, JavaPlugin plugin, SetupState state, Runnable settingsBack) {
         this.session = session;
         this.plugin = plugin;
         this.state = state;
+        this.settingsBack = settingsBack;
         player = session.player;
+    }
+
+    void settingsFrom(Runnable previous) {
+        new SetupAdministration(session, plugin, state, previous).settings();
     }
 
     SetupPage page(String title, String heading, String body) {
@@ -56,7 +66,7 @@ final class SetupAdministration {
         if (!view.administrators.isEmpty())
             add(next, "Automatic updates", Material.CLOCK, "Change all plugins or just one", this::automatic);
         add(next, "My notifications", Material.BELL, "Choose which optional alerts you receive", this::notifications);
-        show(next, session::overview);
+        show(next, settingsBack);
     }
 
     void notifications() {
@@ -266,7 +276,4 @@ final class SetupAdministration {
         show(next, back);
     }
 
-    void guide(String slug) {
-        new SetupGuide(this, slug).home();
-    }
 }

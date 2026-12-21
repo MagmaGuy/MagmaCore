@@ -15,6 +15,18 @@ import static com.magmaguy.magmacore.nightbreak.NightbreakSetupMenuHelper.Downlo
 import static com.magmaguy.magmacore.nightbreak.NightbreakSetupMenuHelper.downloadAccess;
 
 class SetupDialogTest {
+    @Test void inventoryChangelogsWrapLongWordsWithoutCuttingUnicodeOrLosingPages() {
+        String word = "a".repeat(34) + "📦" + "x".repeat(70);
+        var pages = SetupPage.textPages(word + "\r\n" + "note\n".repeat(5) + "last page");
+        assertEquals(2, pages.size());
+        var first = pages.getFirst().lines().toList();
+        assertEquals(8, first.size());
+        assertTrue(first.getFirst().endsWith("📦"));
+        assertEquals(word, String.join("", first.subList(0, 3)));
+        assertEquals("last page", pages.getLast());
+        assertEquals("a".repeat(33) + "\nword", SetupPage.textPages("a".repeat(33) + " word").getFirst());
+    }
+
     @Test void onlyAnExplicitDenialForThisPackShowsThePaidLock() {
         assertEquals(AVAILABLE, downloadAccess(null, false, null));
         assertEquals(UNLINKED, downloadAccess("shrines", false, null));
