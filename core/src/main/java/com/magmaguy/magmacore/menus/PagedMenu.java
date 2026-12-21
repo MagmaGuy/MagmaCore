@@ -33,7 +33,12 @@ public final class PagedMenu implements Listener, AutoCloseable {
     }
 
     public View create(Player viewer, String title) {
-        return new View(viewer, title);
+        return create(viewer, title, 6);
+    }
+
+    public View create(Player viewer, String title, int rows) {
+        if (rows < 1 || rows > 6) throw new IllegalArgumentException("Expected 1 to 6 chest rows");
+        return new View(viewer, title, rows);
     }
 
     public final class View implements InventoryHolder {
@@ -43,9 +48,9 @@ public final class PagedMenu implements Listener, AutoCloseable {
         private final Map<Integer, Runnable> actions = new HashMap<>();
         private boolean pending;
 
-        private View(Player viewer, String title) {
+        private View(Player viewer, String title, int rows) {
             this.viewer = viewer;
-            inventory = Bukkit.createInventory(this, 54, title);
+            inventory = Bukkit.createInventory(this, rows * 9, title);
         }
 
         @Override public Inventory getInventory() { return inventory; }
@@ -57,7 +62,22 @@ public final class PagedMenu implements Listener, AutoCloseable {
             return this;
         }
 
+        /** One click target, including the empty slots around a large icon or a painted caption. */
+        public View region(int x, int y, int width, int height, int iconSlot, ItemStack icon, Runnable action) {
+            if (x < 0 || y < 0 || width < 1 || height < 1 || x + width > 9 || y + height > inventory.getSize() / 9
+                    || iconSlot < 0 || iconSlot % 9 < x || iconSlot % 9 >= x + width
+                    || iconSlot / 9 < y || iconSlot / 9 >= y + height)
+                throw new IllegalArgumentException("Button or icon outside its inventory region");
+            for (int row = y; row < y + height; row++)
+                for (int col = x; col < x + width; col++) {
+                    int slot = row * 9 + col;
+                    button(slot, slot == iconSlot ? icon : null, action);
+                }
+            return this;
+        }
+
         public <T> void entries(List<T> entries, int page, BiConsumer<Integer, T> draw) {
+            if (inventory.getSize() != 54) throw new IllegalStateException("Paged entries require six rows");
             if (page < 0 || page >= pages(entries.size())) return;
             int start = page * PAGE_SIZE;
             for (int i = start; i < Math.min(start + PAGE_SIZE, entries.size()); i++)
