@@ -157,6 +157,7 @@ final class SetupPage implements InventoryHolder {
             inventory.setItem(slot, item(choice.selected ? Material.LIME_DYE : Material.GRAY_DYE,
                     (choice.selected ? "§a✓ " : "§7○ ") + choice.name,
                     (SetupPlan.additional(choice.slug) ? "§eAlso recommended\n" : "") + choice.benefit
+                            + (choice.slug.equals("resurrectionchest") ? "\n" + SetupCopy.RESURRECTION_CHEST : "")
                             + "\n\n" + (choice.selected ? "§aSelected · Tap to remove" : "§7Tap to select")));
         }
         var buttons = actions.stream().filter(b -> !b.id.equals("back")).toList();

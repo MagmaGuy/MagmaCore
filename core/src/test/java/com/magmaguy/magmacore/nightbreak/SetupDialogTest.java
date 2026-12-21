@@ -11,8 +11,27 @@ import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.magmaguy.magmacore.nightbreak.NightbreakSetupMenuHelper.DownloadAccess.*;
+import static com.magmaguy.magmacore.nightbreak.NightbreakSetupMenuHelper.downloadAccess;
 
 class SetupDialogTest {
+    @Test void onlyAnExplicitDenialForThisPackShowsThePaidLock() {
+        assertEquals(AVAILABLE, downloadAccess(null, false, null));
+        assertEquals(UNLINKED, downloadAccess("shrines", false, null));
+        assertEquals(UNKNOWN, downloadAccess("shrines", true, null));
+        var info = new NightbreakAccount.AccessInfo();
+        info.slug = "other";
+        assertEquals(UNKNOWN, downloadAccess("shrines", true, info));
+        info.slug = "shrines";
+        info.error = "temporary";
+        assertEquals(UNKNOWN, downloadAccess("shrines", true, info));
+        info.error = null;
+        assertEquals(DENIED, downloadAccess("shrines", true, info));
+        info.hasAccess = true;
+        assertEquals(AVAILABLE, downloadAccess("shrines", true, info));
+        assertEquals(UNLINKED, downloadAccess("shrines", false, info));
+    }
+
     @Test void buttonsAndBackUsePageBoundClicksInsteadOfCommands() {
         var page = new SetupPage("Setup", "Choose a play style", SetupCopy.styles(), 1);
         page.button("defaults", "Recommended defaults", Material.BOOK, "");
@@ -32,7 +51,7 @@ class SetupDialogTest {
     @Test void dynamicClicksIncludeCheckboxesAndNeverSendACommand() {
         var page = new SetupPage("Setup", "Plugins", "", 2);
         page.choices.add(new SetupPage.Choice("betterstructures", "BetterStructures", "Shrines", true));
-        page.choices.add(new SetupPage.Choice("resurrectionchest", "ResurrectionChest", "Death chests", false));
+        page.choices.add(new SetupPage.Choice("resurrectionchest", "ResurrectionChest", "Death chests at home", false));
         page.button("install", "Install selected", Material.EMERALD, "");
         page.button("preview", "View plugins online", Material.MAP, "");
         page.button("back", "Back", Material.ARROW, "");

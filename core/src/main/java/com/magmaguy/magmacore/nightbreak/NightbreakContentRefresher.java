@@ -1,5 +1,6 @@
 package com.magmaguy.magmacore.nightbreak;
 
+import com.magmaguy.magmacore.menus.SetupMenu;
 import com.magmaguy.magmacore.util.Logger;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -21,10 +22,13 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 public class NightbreakContentRefresher {
-    private static final ConcurrentMap<RefreshKey, Long> LAST_REFRESH_NANOS =
+    private static final ConcurrentMap<RefreshKey, RefreshStamp> LAST_REFRESH =
             new ConcurrentHashMap<>();
 
     private record RefreshKey(String pluginName, String catalogKey) {
+    }
+
+    private record RefreshStamp(long nanos, NightbreakAccount account) {
     }
 
     private NightbreakContentRefresher() {
@@ -49,19 +53,30 @@ public class NightbreakContentRefresher {
         if (cooldown.isNegative()) throw new IllegalArgumentException("cooldown must not be negative");
 
         RefreshKey key = refreshKey(plugin, catalogKey);
+        NightbreakAccount account = NightbreakAccount.getInstance();
         long now = System.nanoTime();
         long cooldownNanos = cooldown.toNanos();
         AtomicBoolean accepted = new AtomicBoolean(false);
-        LAST_REFRESH_NANOS.compute(key, (ignored, previous) -> {
-            if (previous != null && now - previous < cooldownNanos) return previous;
+        LAST_REFRESH.compute(key, (ignored, previous) -> {
+            if (previous != null && previous.account == account && now - previous.nanos < cooldownNanos) return previous;
             accepted.set(true);
-            return now;
+            return new RefreshStamp(now, account);
         });
         if (!accepted.get()) return false;
 
         Collection<? extends T> suppliedPackages =
                 Objects.requireNonNull(packageSupplier.get(), "packageSupplier result");
-        refreshAsync(plugin, new ArrayList<>(suppliedPackages), shouldCheckVersion, onComplete);
+        List<T> packages = new ArrayList<>(suppliedPackages);
+        // Discard decisions from a previous login before drawing the first frame.
+        var cached = NightbreakContentManager.getAccessCache();
+        for (T pack : packages) {
+            String slug = pack.getNightbreakSlug();
+            if (slug != null && !slug.isEmpty()) pack.setCachedAccessInfo(cached.get(slug));
+        }
+        refreshAsync(plugin, packages, shouldCheckVersion, outdated -> {
+            onComplete.accept(outdated);
+            SetupMenu.refreshContentFor(plugin);
+        });
         return true;
     }
 
@@ -70,7 +85,7 @@ public class NightbreakContentRefresher {
      * in-flight refreshes are intentionally untouched.
      */
     public static void resetRefreshCooldown(JavaPlugin plugin, String catalogKey) {
-        LAST_REFRESH_NANOS.remove(refreshKey(
+        LAST_REFRESH.remove(refreshKey(
                 Objects.requireNonNull(plugin, "plugin"),
                 Objects.requireNonNull(catalogKey, "catalogKey")));
     }
@@ -82,7 +97,7 @@ public class NightbreakContentRefresher {
     public static void shutdown(JavaPlugin plugin) {
         String pluginName = Objects.requireNonNull(plugin, "plugin")
                 .getName().toLowerCase(Locale.ROOT);
-        LAST_REFRESH_NANOS.keySet().removeIf(key -> key.pluginName().equals(pluginName));
+        LAST_REFRESH.keySet().removeIf(key -> key.pluginName().equals(pluginName));
     }
 
     private static RefreshKey refreshKey(JavaPlugin plugin, String catalogKey) {

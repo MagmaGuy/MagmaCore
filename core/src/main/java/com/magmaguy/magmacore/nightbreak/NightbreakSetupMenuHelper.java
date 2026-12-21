@@ -82,19 +82,38 @@ public final class NightbreakSetupMenuHelper {
                                                     List<String> description,
                                                     String slug,
                                                     NightbreakAccount.AccessInfo accessInfo) {
-        String modelId;
-        if (slug == null || slug.isEmpty()) {
-            modelId = NightbreakSetupIcons.MODEL_UNLOCKED;
-        } else if (!NightbreakAccount.hasToken()) {
-            modelId = NightbreakSetupIcons.MODEL_LOCKED_UNLINKED;
-        } else if (accessInfo != null && accessInfo.hasAccess) {
-            modelId = NightbreakSetupIcons.MODEL_UNLOCKED;
-        } else {
-            modelId = NightbreakSetupIcons.MODEL_LOCKED_UNPAID;
-        }
-        return createItem(displayName, description, Material.YELLOW_STAINED_GLASS_PANE,
-                modelId,
+        return createNotDownloadedItem(displayName, description, slug, accessInfo,
                 List.of("&eContent is not downloaded yet.", "&7Click to download it."));
+    }
+
+    public static ItemStack createNotDownloadedItem(String displayName,
+                                                    List<String> description,
+                                                    String slug,
+                                                    NightbreakAccount.AccessInfo accessInfo,
+                                                    List<String> downloadLore) {
+        return switch (downloadAccess(slug, SetupContent.linked(), accessInfo)) {
+            case AVAILABLE -> createItem(displayName, description, Material.YELLOW_STAINED_GLASS_PANE,
+                    NightbreakSetupIcons.MODEL_UNLOCKED, downloadLore);
+            case UNLINKED -> createItem(displayName, description, Material.YELLOW_STAINED_GLASS_PANE,
+                    NightbreakSetupIcons.MODEL_LOCKED_UNLINKED, downloadLore);
+            case UNKNOWN -> createItem(displayName, description, Material.CLOCK, null,
+                    List.of("&7Access not verified yet.", "&eClick to check and download."));
+            case DENIED -> createNeedsAccessItem(displayName, description, accessInfo);
+        };
+    }
+
+    enum DownloadAccess { AVAILABLE, UNLINKED, UNKNOWN, DENIED }
+
+    static DownloadAccess downloadAccess(String slug, boolean linked, NightbreakAccount.AccessInfo info) {
+        if (slug == null || slug.isEmpty()) return DownloadAccess.AVAILABLE;
+        if (!linked) return DownloadAccess.UNLINKED;
+        // A pending or failed check must still allow the normal click-to-check path.
+        if (info == null || info.isError() || !slug.equals(info.slug)) return DownloadAccess.UNKNOWN;
+        return info.hasAccess ? DownloadAccess.AVAILABLE : DownloadAccess.DENIED;
+    }
+
+    public static boolean accessDenied(String slug, NightbreakAccount.AccessInfo info) {
+        return info != null && !info.hasAccess && downloadAccess(slug, SetupContent.linked(), info) == DownloadAccess.DENIED;
     }
 
     public static ItemStack createComingSoonItem(String displayName, List<String> description) {

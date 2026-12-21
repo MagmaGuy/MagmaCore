@@ -252,13 +252,18 @@ final class SetupAdministration {
     }
 
     void explore(Collection<String> owners, String message) {
+        explore(owners, message, session::overview);
+    }
+
+    void explore(Collection<String> owners, String message, Runnable back) {
         var view = session.snapshot();
         var next = page("Explore", "Explore installed content", message);
+        Runnable returnToExplore = () -> explore(owners, message, back);
         view.manage.forEach((slug, root) -> {
             if (!owners.isEmpty() && !owners.contains(slug) && !slug.equals("resourcepackmanager")) return;
-            new SetupGuide(this, slug).discovery(next);
+            new SetupGuide(this, slug, returnToExplore).discovery(next);
         });
-        show(next, session::overview);
+        show(next, back);
     }
 
     void guide(String slug) {

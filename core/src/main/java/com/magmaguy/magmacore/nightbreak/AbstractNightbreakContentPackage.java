@@ -18,10 +18,10 @@ import java.util.concurrent.CompletableFuture;
 public abstract class AbstractNightbreakContentPackage extends ContentPackage implements NightbreakManagedContent {
     @Getter
     @Setter
-    private boolean outOfDate = false;
+    private volatile boolean outOfDate = false;
     @Getter
     @Setter
-    private NightbreakAccount.AccessInfo cachedAccessInfo = null;
+    private volatile NightbreakAccount.AccessInfo cachedAccessInfo = null;
 
     protected abstract JavaPlugin getOwnerPlugin();
 
@@ -189,20 +189,14 @@ public abstract class AbstractNightbreakContentPackage extends ContentPackage im
     protected ContentState getContentState() {
         boolean downloaded = isDownloaded();
         boolean installed = isInstalled();
-        boolean hasNightbreakSlug = getNightbreakSlug() != null && !getNightbreakSlug().isEmpty();
+        boolean denied = NightbreakSetupMenuHelper.accessDenied(getNightbreakSlug(), getCachedAccessInfo());
 
         if (installed && isOutOfDate()) {
-            if (hasNightbreakSlug && NightbreakAccount.hasToken() && getCachedAccessInfo() != null && !getCachedAccessInfo().hasAccess) {
-                return ContentState.OUT_OF_DATE_NO_ACCESS;
-            }
-            return ContentState.OUT_OF_DATE_UPDATABLE;
+            return denied ? ContentState.OUT_OF_DATE_NO_ACCESS : ContentState.OUT_OF_DATE_UPDATABLE;
         }
         if (installed) return ContentState.INSTALLED;
         if (downloaded) return ContentState.NOT_INSTALLED;
-        if (hasNightbreakSlug && NightbreakAccount.hasToken() && getCachedAccessInfo() != null && !getCachedAccessInfo().hasAccess) {
-            return ContentState.NEEDS_ACCESS;
-        }
-        return ContentState.NOT_DOWNLOADED;
+        return denied ? ContentState.NEEDS_ACCESS : ContentState.NOT_DOWNLOADED;
     }
 
     protected void handleStateSave(Player player,

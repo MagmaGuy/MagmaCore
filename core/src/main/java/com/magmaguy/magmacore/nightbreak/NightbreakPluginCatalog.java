@@ -49,7 +49,12 @@ public final class NightbreakPluginCatalog {
                 "https://nightbreak.io/plugin/resurrectionchest/",
                 "https://nightbreak.io/plugin/resurrectionchest/download/",
                 SourceType.NIGHTBREAK,
-                List.of("&7Death chests that preserve items, with optional custom chest models."),
+                List.of("&7Build your death chest at home.",
+                        "&7The only death chest plugin built for",
+                        "&7temporary EliteMobs worlds. Recover",
+                        "&7your drops even if the dungeon",
+                        "&7disappears when you die.",
+                        "&7Optional custom chest models."),
                 "57541"));
         add(new Entry("cannonrtp", "CannonRTP", "CannonRTP", "wc", "CannonRTP.jar",
                 "https://nightbreak.io/plugin/cannonrtp/",

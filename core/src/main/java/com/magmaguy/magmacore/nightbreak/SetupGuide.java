@@ -13,12 +13,18 @@ final class SetupGuide {
     private final Player player;
     private final SetupWizard.Session session;
     private final String slug;
+    private final Runnable back;
 
     SetupGuide(SetupAdministration ui, String slug) {
+        this(ui, slug, ui.session::overview);
+    }
+
+    SetupGuide(SetupAdministration ui, String slug, Runnable back) {
         this.ui = ui;
         this.player = ui.player;
         this.session = ui.session;
         this.slug = slug;
+        this.back = back;
     }
 
     private NightbreakSetup.Peer peer() {
@@ -35,7 +41,8 @@ final class SetupGuide {
         String about = switch (slug) {
             case "betterstructures" -> "Structures appear as players explore newly generated chunks.";
             case "betterfood" -> "BetterFood automatically feeds players from their inventory. Use /betterfood to change your preferences.";
-            case "resurrectionchest" -> "Dropped items go into a chest on death. Custom chest models use FreeMinecraftModels.";
+            case "resurrectionchest" -> SetupCopy.RESURRECTION_CHEST
+                    + "\n\nBy default, attach a sign to a chest at home and write [DeathChest] on the first line.";
             case "eternaltd" -> "Choose a map and defend it against waves of enemies.";
             case "cannonrtp" -> "Place cannons and check where they send players.";
             case "resourcepackmanager" -> "Check how your server delivers resource packs.";
@@ -51,9 +58,9 @@ final class SetupGuide {
             case "betterstructures" -> {
                 if (player.hasPermission("betterstructures.*")) {
                     ui.add(next, "Recent structures", Material.COMPASS, "Teleport to a recently generated structure",
-                            () -> browse("recent", "Recent structures", 0));
+                            () -> browse("recent", "Recent structures", 0, this::home));
                     ui.add(next, "Place a structure", Material.BRICKS, "Choose a schematic and placement type",
-                            () -> browse("schematics", "Schematics", 0));
+                            () -> browse("schematics", "Schematics", 0, this::home));
                 }
             }
             case "elitemobs" -> {
@@ -64,7 +71,7 @@ final class SetupGuide {
             case "freeminecraftmodels" -> {
                 if (player.hasPermission("freeminecraftmodels.menu")) discovery(next);
             }
-            case "eternaltd" -> discovery(next);
+            case "eternaltd" -> maps(next, this::home);
             case "resourcepackmanager" -> {
                 if (player.hasPermission("resourcepackmanager.*")) discovery(next);
             }
@@ -75,7 +82,7 @@ final class SetupGuide {
         }
         ui.add(next, "Settings", Material.REDSTONE, "Nightbreak settings and notifications", ui::settings);
         ui.add(next, "Help", Material.BOOK, "View commands and support", () -> help(0));
-        ui.show(next, session::overview);
+        ui.show(next, back);
     }
 
     /** A completion screen links to the activity itself. Keep setup and help on the plugin guide. */
@@ -100,8 +107,7 @@ final class SetupGuide {
                 }
             }
             case "eternaltd" -> {
-                ui.add(page, "Play a map", Material.BOW, name(slug) + " · Choose an in-season level",
-                        () -> browse("levels", "Available maps", 0));
+                maps(page, back);
                 return;
             }
             case "betterstructures" -> {
@@ -114,6 +120,11 @@ final class SetupGuide {
             }
         }
         ui.add(page, name(slug), SetupWizard.icon(slug), "Open the plugin guide", this::home);
+    }
+
+    private void maps(SetupPage page, Runnable previous) {
+        ui.add(page, "Play a map", Material.BOW, name(slug) + " · Choose an in-season level",
+                () -> browse("levels", "Available maps", 0, previous));
     }
 
     private void command(SetupPage page, String label, Material icon, String detail, String command) {
@@ -148,30 +159,30 @@ final class SetupGuide {
         else ui.show(next, () -> session.end(""));
     }
 
-    private void browse(String key, String title, int page) {
+    private void browse(String key, String title, int page, Runnable previous) {
         var owner = peer();
         if (owner == null || !(owner.call(player, "browse", key) instanceof List<?> entries)) {
-            home();
+            previous.run();
             return;
         }
         var options = entries.stream().map(Object::toString).toList();
         var next = ui.page(title, title, options.isEmpty() ? "Nothing available yet." : "");
-        list(next, options, page, index -> browse(key, title, index), id -> switch (key) {
+        list(next, options, page, index -> browse(key, title, index, previous), id -> switch (key) {
             case "recent" -> "Teleport to " + id;
             case "levels" -> "Join " + id;
             default -> "Choose placement for " + id;
         }, id -> {
             if (!(owner.call(player, "browse", key) instanceof List<?> current) || !current.contains(id)) {
-                home();
+                previous.run();
                 return;
             }
             switch (key) {
                 case "recent" -> session.run("betterstructures teleport " + id);
                 case "levels" -> session.run("etd join " + id);
-                case "schematics" -> placement(id, () -> browse(key, title, page));
+                case "schematics" -> placement(id, () -> browse(key, title, page, previous));
             }
         });
-        ui.show(next, this::home);
+        ui.show(next, previous);
     }
 
     private void placement(String id, Runnable back) {

@@ -181,6 +181,14 @@ public class SetupMenu {
         return true;
     }
 
+    /** One catalog check can serve several viewers, including someone who reopened the menu mid-check. */
+    public static void refreshContentFor(JavaPlugin plugin) {
+        for (SetupMenu menu : List.copyOf(setupMenus.values())) {
+            if (menu.ownerPlugin != plugin || (menu.screen != Screen.PACKS && menu.screen != Screen.STATUS)) continue;
+            if (menu.inventory.equals(menu.player.getOpenInventory().getTopInventory())) menu.draw();
+        }
+    }
+
     private void show(Screen next) {
         screen = next;
         draw();

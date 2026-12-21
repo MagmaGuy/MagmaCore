@@ -137,7 +137,7 @@ final class SetupPlan {
                     ? "Free 3D models & mage class" : "Free 3D models";
             case "resourcepackmanager" -> "Automatic resource packs";
             case "betterstructures" -> "Elite boss shrines (free pack)";
-            case "resurrectionchest" -> "Death chests";
+            case "resurrectionchest" -> "Death chests at home";
             case "elitemobs" -> "Elite bosses, dungeons and loot";
             default -> String.join(", ", suggestions.get(slug));
         };

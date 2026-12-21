@@ -496,7 +496,8 @@ final class SetupWizard implements Listener {
             } else {
                 for (String slug : targets) {
                     var entry = NightbreakPluginCatalog.find(slug).orElseThrow();
-                    next.link("§b" + entry.displayName(), entry.publicPageUrl(), initial.benefit(slug));
+                    next.link("§b" + entry.displayName(), entry.publicPageUrl(),
+                            slug.equals("resurrectionchest") ? SetupCopy.RESURRECTION_CHEST : initial.benefit(slug));
                 }
             }
             button(next, "back", "Back", Material.ARROW, "Keep my choices", this::render);
@@ -640,6 +641,7 @@ final class SetupWizard implements Listener {
                 if (packs > 0) label += " §7· §b" + packs + (packs == 1 ? " optional pack" : " optional packs");
                 button(next, "setupPlugins", label, Material.COMPARATOR, "Open plugin settings and content packs"
                         + (packs > 0 ? "\nCounts include locked packs." : ""), this::setup);
+                exploreButton(next, this::overview);
             }
             if (!view.updates.isEmpty())
                 button(next, "updates", "§eUpdates §7· §f" + view.updateLabel(), Material.CLOCK, "Review plugin and pack updates", this::updates);
@@ -659,6 +661,11 @@ final class SetupWizard implements Listener {
                 button(next, "settings", "Settings", Material.COMPARATOR, "Server settings and your notifications", admin::settings);
             if (next.actions.isEmpty()) end("§aNightbreak setup is complete.");
             else show(next);
+        }
+
+        private void exploreButton(SetupPage next, Runnable back) {
+            button(next, "explore", "Explore installed content", Material.COMPASS, "Find out how to use your packs",
+                    () -> admin.explore(List.of(), "", back));
         }
 
         void setup() {
@@ -696,9 +703,7 @@ final class SetupWizard implements Listener {
                 button(next, "link", "§aLink account to install all", Material.EMERALD,
                         "Link for free to install all the packs you have access to.", this::account);
             }
-            if (!counts.isEmpty())
-                button(next, "explore", "Explore installed content", Material.COMPASS, "Find out how to use your packs",
-                        () -> admin.explore(List.of(), ""));
+            if (!counts.isEmpty()) exploreButton(next, this::setup);
             if (!counts.isEmpty())
                 next.link("§bBrowse on Nightbreak", view.contentUrl(), "View pictures and previews for your plugins");
             button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);

@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 final class SetupCopy {
+    static final String RESURRECTION_CHEST = "The only death chest plugin built for temporary EliteMobs worlds. "
+            + "Build a chest at home to recover your drops even if the dungeon disappears when you die.";
     static final String LINKED = "§aNightbreak account linked! §7Manage your plugins with §f/nightbreak §7or §f/nb§7.";
     static final String PLUGIN_UPDATES = "Plugin updates are free to install manually. "
             + "A Nightbreak or Patreon subscription helps pay for our servers and enables in-game auto-updates "
