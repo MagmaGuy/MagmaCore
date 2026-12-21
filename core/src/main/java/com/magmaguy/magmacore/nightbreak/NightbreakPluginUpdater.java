@@ -130,6 +130,11 @@ public final class NightbreakPluginUpdater {
         public boolean hasResult() {
             return check != null;
         }
+
+        /** A previous result must not advertise an all-clear or an actionable update during a refresh. */
+        PluginUpdateCheck settledCheck() {
+            return checking ? null : check;
+        }
     }
 
     /**
@@ -418,8 +423,10 @@ public final class NightbreakPluginUpdater {
 
     public static CachedPluginUpdateCheck getCachedUpdateCheck(JavaPlugin plugin, NightbreakPluginSpec spec) {
         String key = cacheKey(plugin, spec);
-        return new CachedPluginUpdateCheck(CACHED_UPDATE_CHECKS.get(key),
-                RUNNING_UPDATE_CHECKS.contains(key),
+        // The worker publishes the result before removing its running flag. Read the flag first
+        // so completion between these reads cannot pair an old result with a finished check.
+        boolean checking = RUNNING_UPDATE_CHECKS.contains(key);
+        return new CachedPluginUpdateCheck(CACHED_UPDATE_CHECKS.get(key), checking,
                 CACHED_UPDATE_CHECK_TIMES.getOrDefault(key, 0L));
     }
 

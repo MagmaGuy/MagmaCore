@@ -2,6 +2,7 @@ package com.magmaguy.magmacore.nightbreak;
 
 import com.magmaguy.magmacore.initialization.PluginInitializationManager;
 import com.magmaguy.magmacore.initialization.PluginInitializationState;
+import com.magmaguy.magmacore.menus.SetupMenu;
 import com.magmaguy.magmacore.translations.TranslationLanguages;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -10,6 +11,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.metadata.FixedMetadataValue;
@@ -29,11 +31,41 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
     private static final String PROTOCOL = "nightbreak.setup.v1";
     static final String INVITED = PROTOCOL + ".invited";
     static final String UPDATES_SHOWN = PROTOCOL + ".updatesShown";
+    private static final String VANILLA_ICONS = PROTOCOL + ".vanillaIcons";
     private static NightbreakSetup local;
     private final JavaPlugin plugin;
     private final String slug;
     private final String generation = UUID.randomUUID().toString();
     private final SetupWizard wizard;
+    private Map<String, Boolean> packTiers;
+
+    /** Only the Java pack sender knows whether this viewer actually received the menu textures. */
+    public static void packModels(Player player, boolean loaded) {
+        if (local == null || !local.slug.equals("resourcepackmanager")) return;
+        boolean useVanilla = !loaded;
+        if (needsVanillaIcons(player) == useVanilla) return;
+        if (loaded) player.removeMetadata(VANILLA_ICONS, local.plugin);
+        else player.setMetadata(VANILLA_ICONS, new FixedMetadataValue(local.plugin, true));
+        if (player.getOpenInventory().getType() == InventoryType.CHEST)
+            for (var peer : peers()) peer.call(player, "packModelsChanged");
+    }
+
+    public static boolean needsVanillaIcons(Player player) {
+        return player.hasMetadata(VANILLA_ICONS);
+    }
+
+    // Load once per catalog revision, including when a plugin joins an already running presenter.
+    @SuppressWarnings("unchecked")
+    static Boolean freePack(String slug) {
+        if (local == null || slug == null || slug.isBlank()) return null;
+        if (local.packTiers == null) {
+            var participants = peers();
+            if (participants.isEmpty()) return null;
+            Object tiers = participants.getFirst().call(null, "packTiers");
+            local.packTiers = tiers instanceof Map<?, ?> map ? (Map<String, Boolean>) map : Map.of();
+        }
+        return local.packTiers.get(slug);
+    }
     private record Notice(String impact, String action, Predicate<Player> applies, Consumer<Player> details,
                           Consumer<Player> dismiss) {}
     private final Map<UUID, Boolean> structureAlerts = new HashMap<>();
@@ -117,6 +149,8 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
 
     public static void stop(JavaPlugin plugin) {
         if (local == null || local.plugin != plugin) return;
+        if (local.slug.equals("resourcepackmanager"))
+            for (Player player : Bukkit.getOnlinePlayers()) player.removeMetadata(VANILLA_ICONS, plugin);
         Bukkit.getServicesManager().unregister(local);
         HandlerList.unregisterAll(local);
         local.wizard.close();
@@ -336,7 +370,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         if (player.hasPermission(spec.adminPermission()) || player.hasPermission(spec.setupPermission())) {
             view.put("manage", spec.rootCommand());
             view.put("apiSlug", spec.pluginSlug());
-            var check = NightbreakPluginUpdater.getCachedUpdateCheck(plugin, spec).check();
+            var check = NightbreakPluginUpdater.getCachedUpdateCheck(plugin, spec).settledCheck();
             if (check != null && check.updateAvailable()) view.put("version", String.valueOf(check.remoteVersion()));
             if (player.hasPermission(spec.adminPermission())) view.put("batch", "true");
             if (spec.hasContentPackages()) {
@@ -372,6 +406,17 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         return switch (request.getFirst()) {
             case "protocol" -> PROTOCOL;
             case "publishes" -> spec.hasContentPackages();
+            case "packTiers" -> wizard.releases.tiers();
+            case "catalogChanged" -> {
+                packTiers = null;
+                if (spec.hasContentPackages()) SetupMenu.refreshContentFor(plugin);
+                yield null;
+            }
+            case "packModelsChanged" -> {
+                if (player.getOpenInventory().getTopInventory().getHolder() instanceof SetupPage page) page.draw(player);
+                else SetupMenu.refreshInPlaceFor(player);
+                yield null;
+            }
             case "command" -> {
                 wizard.command(player, request.subList(1, request.size()));
                 yield null;
@@ -395,6 +440,8 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
                 yield entries;
             }
             case "help" -> com.magmaguy.magmacore.command.CommandManager.helpFor(player);
+            case "checkUpdate" -> player.hasPermission(spec.adminPermission()) || player.hasPermission(spec.setupPermission())
+                    ? SetupUpdateChecks.local(plugin, spec, "start".equals(request.get(1))) : null;
             case "changelog" -> NightbreakChangelogManager.menu(player, request.get(1), Boolean.parseBoolean(request.get(2)));
             case "browse" -> {
                 var values = browsers.get(request.get(1));
@@ -508,6 +555,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         event.getPlayer().removeMetadata(INVITED, plugin);
         event.getPlayer().removeMetadata(UPDATES_SHOWN, plugin);
         event.getPlayer().removeMetadata(LINK, plugin);
+        event.getPlayer().removeMetadata(VANILLA_ICONS, plugin);
         structureAlerts.remove(event.getPlayer().getUniqueId());
         wizard.forget(event.getPlayer());
     }

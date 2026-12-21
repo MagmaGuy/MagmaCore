@@ -4,6 +4,7 @@ import com.magmaguy.magmacore.util.ItemStackGenerator;
 import com.magmaguy.magmacore.util.Logger;
 import com.magmaguy.magmacore.nightbreak.DownloadAllContentPackage;
 import com.magmaguy.magmacore.nightbreak.NightbreakPluginSpec;
+import com.magmaguy.magmacore.nightbreak.NightbreakSetup;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -159,7 +160,8 @@ public class SetupMenuBuilder {
             String name = management.displayName();
             finalTitle = name.length() <= 10 ? name + " | Content" : name;
         }
-        if (titleIconPrefix != null && !titleIconPrefix.isEmpty()) {
+        if (titleIconPrefix != null && !titleIconPrefix.isEmpty() && !NightbreakSetup.needsVanillaIcons(player)
+                && (!MENU_SKIN_PREFIX.equals(titleIconPrefix) || NightbreakSetupIcons.hasUsableResourcePack())) {
             finalTitle = ChatColor.WHITE + titleIconPrefix + finalTitle;
         }
 

@@ -29,6 +29,7 @@ public class SetupMenu {
     private static final String RETURN_TO = "nightbreak.setup.return";
     public static final Map<Inventory, SetupMenu> setupMenus = new HashMap<>();
     private final Map<Integer, Runnable> actions = new HashMap<>();
+    private final Map<Screen, Runnable> navigation = new EnumMap<>(Screen.class);
     private final Player player;
     private final JavaPlugin ownerPlugin;
     private final MenuButton infoButton;
@@ -206,6 +207,12 @@ public class SetupMenu {
         }
     }
 
+    // Clicks run next tick. Keep the same action only for fixed destinations across a catalog
+    // or texture redraw. Pack selections and confirmations must still fail the stale-slot check.
+    private Runnable navigate(Screen destination) {
+        return navigation.computeIfAbsent(destination, target -> () -> show(target));
+    }
+
     private void show(Screen next) {
         screen = next;
         draw();
@@ -226,7 +233,7 @@ public class SetupMenu {
     }
 
     private void put(int slot, ItemStack item, Runnable action) {
-        inventory.setItem(slot, item);
+        inventory.setItem(slot, NightbreakSetupIcons.forViewer(player, item));
         actions.put(slot, action);
     }
 
@@ -346,7 +353,7 @@ public class SetupMenu {
             if (parent != null) returnButton(1);
             else nightbreak();
             if (!groups.filters().isEmpty()) categoryButton();
-            button(3, Material.HOPPER, "&bStatus &7· &f" + status.label, () -> show(Screen.STATUS),
+            button(3, Material.HOPPER, "&bStatus &7· &f" + status.label, navigate(Screen.STATUS),
                     "&7Filter by installation or update status.");
             button(4, Material.PAPER, "&fPage " + currentPage + "/" + pages + " &7· " + visible.size()
                             + (visible.size() == 1 ? " pack" : " packs"),
@@ -357,7 +364,7 @@ public class SetupMenu {
                 if (NightbreakSetup.participating()) reviewButton(visible);
                 else control(6, bulk);
             }
-            button(7, Material.COMPARATOR, "&e" + spec.displayName() + " settings", () -> show(Screen.SETTINGS),
+            button(7, Material.COMPARATOR, "&e" + spec.displayName() + " settings", navigate(Screen.SETTINGS),
                     "&7Updates, recommendations and help.");
             if (visible.isEmpty()) button(22, Material.BARRIER, "&7No matching packs", this::reset,
                     status == Status.AVAILABLE ? "&7Only local or verified downloads appear." : "&7Try another category or status.",
@@ -397,11 +404,11 @@ public class SetupMenu {
     }
 
     private void categoryButton() {
-        button(2, Material.BOOKSHELF, "&bCategory &7· &f" + categoryName(), () -> show(Screen.CATEGORY));
+        button(2, Material.BOOKSHELF, "&bCategory &7· &f" + categoryName(), navigate(Screen.CATEGORY));
     }
 
     private void back() {
-        put(0, MenuNavigationIcon.BACK.item("§fBack to packs"), () -> show(Screen.PACKS));
+        put(0, MenuNavigationIcon.BACK.item("§fBack to packs"), navigate(Screen.PACKS));
     }
 
     private void categories() {
@@ -467,12 +474,12 @@ public class SetupMenu {
 
     private void confirmDisable() {
         ContentPackage pack = confirming;
-        button(20, Material.ARROW, "&aCancel", () -> show(Screen.PACKS));
-        ItemStack preview = pack.getItemstack();
+        button(20, Material.ARROW, "&aCancel", navigate(Screen.PACKS));
+        ItemStack preview = pack.getItemstack().clone();
         var meta = preview.getItemMeta();
         meta.setLore(List.of("§7Disable this pack for the whole server?"));
         preview.setItemMeta(meta);
-        inventory.setItem(22, preview);
+        inventory.setItem(22, NightbreakSetupIcons.forViewer(player, preview));
         button(confirmSlot, Material.RED_CONCRETE, "&cDisable " + ChatColor.stripColor(meta.getDisplayName()), () -> {
             if (!permitted()) return;
             if (!pack.canDisable() || pack.isComingSoon() || pack.getContentState() != ContentState.INSTALLED) {

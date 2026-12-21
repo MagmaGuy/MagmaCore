@@ -3,6 +3,7 @@ package com.magmaguy.magmacore.nightbreak;
 import com.google.gson.JsonElement;
 import com.magmaguy.magmacore.dialog.DialogManager;
 import com.magmaguy.magmacore.menus.MenuNavigationIcon;
+import com.magmaguy.magmacore.menus.NightbreakSetupIcons;
 import com.magmaguy.magmacore.util.VersionChecker;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -149,11 +150,11 @@ final class SetupPage implements InventoryHolder {
                 : heading.startsWith("Easily install") ? "Link account" : title.split("  §b")[0];
         String counter = title.contains("  §b") ? title.substring(title.indexOf("  §b")).replace("§b", "§3") : "";
         inventory = Bukkit.createInventory(this, 54, "§6Nightbreak §8· " + pageName + counter);
-        draw();
+        draw(player);
         player.openInventory(inventory);
     }
 
-    void draw() {
+    void draw(Player player) {
         inventory.clear();
         slots.clear();
         inventory.setItem(4, item(Material.WRITABLE_BOOK, "§e" + heading,
@@ -181,7 +182,8 @@ final class SetupPage implements InventoryHolder {
                 case "previous" -> MenuNavigationIcon.PREVIOUS;
                 default -> null;
             };
-            if (navigation != null) inventory.setItem(slot, navigation.item("§r" + button.label, button.detail));
+            if (navigation != null) inventory.setItem(slot, NightbreakSetupIcons.forViewer(player,
+                    navigation.item("§r" + button.label, button.detail)));
             else inventory.setItem(slot, SetupCopy.LANGUAGES.containsKey(button.id) ? languageItem(button)
                     : item(button.icon, button.label, button.detail));
         }

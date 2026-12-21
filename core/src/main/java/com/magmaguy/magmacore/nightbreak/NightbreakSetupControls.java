@@ -95,7 +95,7 @@ public final class NightbreakSetupControls {
         @Override
         public ItemStack getItemstack() {
             NightbreakPluginUpdater.CachedPluginUpdateCheck snapshot = NightbreakPluginUpdater.getCachedUpdateCheck(plugin, spec);
-            NightbreakPluginUpdater.PluginUpdateCheck check = snapshot.check();
+            NightbreakPluginUpdater.PluginUpdateCheck check = snapshot.settledCheck();
             Material material;
             String name;
             String model;
@@ -144,7 +144,7 @@ public final class NightbreakSetupControls {
         public void onClick(Player player) {
             player.closeInventory();
             NightbreakPluginUpdater.CachedPluginUpdateCheck snapshot = NightbreakPluginUpdater.getCachedUpdateCheck(plugin, spec);
-            NightbreakPluginUpdater.PluginUpdateCheck check = snapshot.check();
+            NightbreakPluginUpdater.PluginUpdateCheck check = snapshot.settledCheck();
             if (check != null && check.updateAvailable()) {
                 if (!player.hasPermission(spec.adminPermission())) {
                     Logger.sendSimpleMessage(player, "&eYou need permission to update " + spec.displayName() + ".");

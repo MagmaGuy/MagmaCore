@@ -971,10 +971,11 @@ public class NightbreakAccount {
         }
     }
 
-    static boolean downloadFirstInstall(String slug, File destination, java.util.function.BooleanSupplier current) {
-        if (!NightbreakPluginInstaller.released(slug)) return false;
+    static PluginDownloadResult downloadFirstInstall(String slug, File destination, java.util.function.BooleanSupplier current) {
+        if (!NightbreakPluginInstaller.released(slug))
+            return new PluginDownloadResult(false, 0, "UNRELEASED", null, null, null);
         String url = baseUrl() + "/plugin/" + slug + "/" + slug + ".jar";
-        return httpDownloadWithProgressResult(url, destination, null, current, null).success;
+        return httpDownloadWithProgressResult(url, destination, null, current, null);
     }
 
     private static PluginDownloadResult httpDownloadWithProgressResult(String urlString, File destinationFile,

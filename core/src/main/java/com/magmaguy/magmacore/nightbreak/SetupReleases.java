@@ -20,6 +20,11 @@ final class SetupReleases {
     private Set<String> lastOwners = Set.of();
     private Map<String, SetupContent.Entry> catalog = Map.of();
     private Map<String, SetupContent.Entry> downloads = Map.of();
+    private Map<String, Boolean> tiers = Map.of();
+
+    Map<String, Boolean> tiers() {
+        return tiers;
+    }
 
     Map<String, SetupContent.Entry> downloads() {
         return downloads;
@@ -108,6 +113,13 @@ final class SetupReleases {
         boolean arrived = !catalog.keySet().containsAll(active.keySet());
         downloads = Map.copyOf(entries);
         catalog = active;
+        // Share public prices with every shaded copy. Only a separate account check can grant access.
+        var prices = new HashMap<String, Boolean>();
+        entries.forEach((slug, item) -> prices.put(slug, item.free()));
+        if (!prices.equals(tiers)) {
+            tiers = Map.copyOf(prices);
+            for (var peer : NightbreakSetup.peers()) peer.call(null, "catalogChanged");
+        }
         if (arrived) NightbreakSetup.refreshNotices();
     }
 

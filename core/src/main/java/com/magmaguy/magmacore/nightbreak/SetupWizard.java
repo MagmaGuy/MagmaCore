@@ -282,7 +282,7 @@ final class SetupWizard implements Listener {
         final List<Step> steps = new ArrayList<>();
         final Set<String> selected = new LinkedHashSet<>();
         final List<String> installed = new ArrayList<>();
-        final List<String> failed = new ArrayList<>();
+        final Map<String, String> failed = new LinkedHashMap<>();
         final List<String> targets = new ArrayList<>();
         final Map<String, Runnable> actions = new HashMap<>();
         long expires;
@@ -345,7 +345,7 @@ final class SetupWizard implements Listener {
                 var choice = page.choices.get(i);
                 if (!selected.add(choice.slug())) selected.remove(choice.slug());
                 page.choices.set(i, choice.toggled());
-                page.draw();
+                page.draw(player);
                 return;
             }
             var button = page.actions.stream().filter(b -> b.id().equals(id)).findFirst().orElse(null);
@@ -360,7 +360,7 @@ final class SetupWizard implements Listener {
                 selected.clear();
                 selected.addAll(checked);
             }
-            if (!inventory) DialogManager.forgetDialogOwner(player, page);
+            if (!inventory && !page.preview) DialogManager.forgetDialogOwner(player, page);
             dismiss();
             if (button.url() != null) {
                 if (inventory) player.spigot().sendMessage(SpigotMessage.hoverLinkMessage("&b&n" + button.url(),
@@ -629,11 +629,14 @@ final class SetupWizard implements Listener {
             if (!remaining.isEmpty()) {
                 String slug = remaining.removeFirst();
                 FirstInstall.start(plugin, player, slug, result -> runAction(() -> {
+                    if (!current() || writing != this) return;
+                    failed.remove(slug);
                     if (result.status() == NightbreakPluginInstaller.InstallStatus.DOWNLOADED) {
                         installed.add(name(slug));
                         state.update(settings -> settings.set("installed." + slug, result.remoteVersion()));
                         worldEdit |= FirstInstall.needsWorldEdit(slug);
-                    } else if (result.status() != NightbreakPluginInstaller.InstallStatus.ALREADY_INSTALLED) failed.add(name(slug));
+                    } else if (result.status() != NightbreakPluginInstaller.InstallStatus.ALREADY_INSTALLED)
+                        failed.put(slug, Objects.requireNonNullElse(result.detail(), "The download couldn't finish."));
                     install(remaining);
                 }));
                 return;
@@ -644,8 +647,44 @@ final class SetupWizard implements Listener {
                     + (installed.size() == 1 ? " plugin downloaded." : " plugins downloaded."))
                     + (!installed.isEmpty() ? "\n§fRestart the server to load " + (installed.size() == 1 ? "it" : "them")
                     + (translation ? " and apply the language." : ".")
-                    : translation ? "\n§fRestart the server to apply the language." : "")
-                    + (failed.isEmpty() ? "" : "\n§eCheck /nightbreak plugins for " + String.join(", ", failed) + ".");
+                    : translation ? "\n§fRestart the server to apply the language." : "");
+            if (failed.isEmpty()) finishInstall();
+            else installFailures();
+        }
+
+        private void installFailures() {
+            actions.clear();
+            var lines = new ArrayList<String>();
+            if (!installed.isEmpty()) lines.add("§aDownloaded " + String.join(", ", installed) + ". Restart to load.");
+            failed.forEach((slug, reason) -> lines.add("§cCouldn't download " + name(slug) + ".\n§f" + reason));
+            var next = new SetupPage("Setup", "Setup saved §7· §c" + failed.size() + " failed",
+                    String.join("\n\n", lines), 1);
+            // Opening an external manual download must leave Retry and Continue available.
+            next.preview = true;
+            if (player.hasPermission("nightbreak.install"))
+                button(next, "retry", failed.size() == 1 ? "§aRetry" : "§aRetry failed downloads", Material.EMERALD,
+                        "Only retry " + String.join(", ", failed.keySet().stream().map(SetupWizard::name).toList()), () -> {
+                            if (!reserve()) return;
+                            player.sendMessage("§6Nightbreak §8· §7Retrying downloads…");
+                            install(new ArrayDeque<>(failed.keySet()));
+                        });
+            failed.forEach((slug, reason) -> {
+                var entry = NightbreakPluginCatalog.find(slug).orElseThrow();
+                String label = failed.size() == 1 ? "§bDownload manually" : "§bDownload " + entry.displayName();
+                String detail = entry.displayName() + " · " + reason;
+                if (!inventory) next.link(label, entry.downloadPageUrl(), detail);
+                else button(next, "manual-" + slug, label, Material.MAP, detail + "\nGet a link in chat.", () -> {
+                    player.spigot().sendMessage(SpigotMessage.hoverLinkMessage("&b[Download " + entry.displayName() + "]",
+                            "&7Open the public download page", entry.downloadPageUrl()));
+                    installFailures();
+                });
+            });
+            button(next, "continue", "Continue", Material.ARROW, "Keep setup and skip failed downloads", this::finishInstall);
+            show(next);
+        }
+
+        private void finishInstall() {
+            failed.clear();
             if (steps.contains(Step.ACCOUNT) && !SetupContent.linked() && player.hasPermission("nightbreak.login")) {
                 position = steps.indexOf(Step.ACCOUNT);
                 render();
@@ -694,8 +733,9 @@ final class SetupWizard implements Listener {
                         + (packs > 0 ? "\nCounts include locked packs." : ""), this::setup);
                 exploreButton(next, this::overview);
             }
-            if (!view.updates.isEmpty())
-                button(next, "updates", "§eUpdates §7· §f" + view.updateLabel(), Material.CLOCK, "Review plugin and pack updates", this::updates);
+            if (!view.manage.isEmpty())
+                button(next, "updates", view.updates.isEmpty() ? "Updates" : "§eUpdates §7· §f" + view.updateLabel(),
+                        Material.CLOCK, "Check plugins and review pack updates", this::updates);
             if (!view.newContentMuted && !view.releases.isEmpty())
                 button(next, "new", "§aNew content (" + view.releases.size() + ")", Material.NETHER_STAR,
                         "Explore newly released packs", () -> newContent(0));
@@ -856,11 +896,40 @@ final class SetupWizard implements Listener {
         void updates(int requestedPage) {
             actions.clear();
             var view = snapshot();
-            var downloads = new SetupDownloads(this, view, plugin);
-            downloads.updates(() -> updateRows(view, downloads, downloads.clampPage(requestedPage)));
+            var checks = SetupUpdateChecks.collect(player, view.manage.keySet(), true);
+            if (checks.pending().isEmpty()) {
+                updateResults(requestedPage, checks);
+                return;
+            }
+            var progress = new SetupPage("Updates", "Checking for updates…", checks.summary(), 1);
+            button(progress, "show", "Show results so far", Material.CLOCK, "Review completed checks",
+                    () -> updateResults(requestedPage, SetupUpdateChecks.collect(player, view.manage.keySet(), false)));
+            button(progress, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
+            show(progress);
+            waitForChecks(progress, view.manage.keySet(), requestedPage, 16);
         }
 
-        void updateRows(SetupPlan view, SetupDownloads downloads, int page) {
+        private void waitForChecks(SetupPage progress, Set<String> managed, int requestedPage, int remaining) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                // Back, a different command, logout or a closed chest must cancel the pending screen change.
+                if (!current() || page != progress) return;
+                runAction(() -> {
+                    var checks = SetupUpdateChecks.collect(player, managed, false);
+                    if (checks.pending().isEmpty() || remaining <= 1) {
+                        dismiss();
+                        updateResults(requestedPage, checks);
+                    } else waitForChecks(progress, managed, requestedPage, remaining - 1);
+                });
+            }, 10L);
+        }
+
+        private void updateResults(int requestedPage, SetupUpdateChecks checks) {
+            var view = snapshot();
+            var downloads = new SetupDownloads(this, view, plugin);
+            downloads.updates(() -> updateRows(view, downloads, checks, downloads.clampPage(requestedPage)));
+        }
+
+        void updateRows(SetupPlan view, SetupDownloads downloads, SetupUpdateChecks checks, int page) {
             actions.clear();
             int count = view.updateCount();
             boolean linked = SetupContent.linked();
@@ -868,8 +937,10 @@ final class SetupWizard implements Listener {
             String body = count == 0 ? "" : jars
                     ? SetupCopy.PLUGIN_UPDATES + (downloads.hasPackUpdates() ? "\nOnly packs you can access will update." : "")
                     : "Only installed packs your account can access will update.";
-            var next = new SetupPage("Updates", view.updates.isEmpty() ? "No updates available"
-                    : "Available updates §7· §f" + view.updateLabel(), body, 1);
+            String heading = !view.updates.isEmpty() ? "Available updates §7· §f" + view.updateLabel()
+                    : !checks.summary().isEmpty() ? "Update checks incomplete"
+                    : view.manage.isEmpty() ? "No plugins to check" : "No updates available";
+            var next = new SetupPage("Updates", heading, (body + "\n" + checks.summary()).strip(), 1);
             if (count > 0 && linked) {
                 downloads.button(next, false, this::updates);
             } else if (count > 0 && player.hasPermission("nightbreak.login")) {
@@ -896,7 +967,10 @@ final class SetupWizard implements Listener {
                                 player.performCommand(view.manage.get(slug) + " setup");
                         }));
             });
-            downloads.packRows(next, page, index -> updateRows(view, downloads, index));
+            downloads.packRows(next, page, index -> updateRows(view, downloads, checks, index));
+            if (!checks.summary().isEmpty())
+                button(next, "refresh", "Check again", Material.CLOCK, "Failed checks can retry after 15 seconds.",
+                        () -> updates(page));
             button(next, "back", "Back", Material.ARROW, "Nightbreak", this::overview);
             show(next);
         }

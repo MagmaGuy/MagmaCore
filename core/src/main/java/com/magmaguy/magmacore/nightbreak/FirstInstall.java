@@ -72,40 +72,68 @@ final class FirstInstall {
         }
     }
 
+    // Display only our own explanations. Remote response bodies and local file paths stay out of chat.
+    static String transferFailure(NightbreakAccount.PluginDownloadResult result) {
+        if ("DOWNLOAD_TOO_LARGE".equals(result.error)) return "The file exceeds the download limit.";
+        if (result.responseCode == 429) return "Too many downloads. Try again later.";
+        if (result.responseCode == 404) return "This release isn't available for download.";
+        if (result.responseCode >= 500) return "The download service is unavailable.";
+        if (result.responseCode > 0) return "The download failed (HTTP " + result.responseCode + ").";
+        return "The file transfer failed. Check the connection and disk space.";
+    }
+
+    private static class InstallFailure extends IOException {
+        InstallFailure(String reason) {
+            super(reason);
+        }
+    }
+
     static void start(JavaPlugin owner, Player player, String slug, Consumer<InstallResult> complete) {
         var entry = NightbreakPluginCatalog.find(slug).orElseThrow();
-        if (!released(slug) || !player.isOnline() || !player.hasPermission("nightbreak.install")
-                || NightbreakPluginCatalog.isInstalled(entry)) {
+        if (!released(slug) || !player.isOnline() || !player.hasPermission("nightbreak.install")) {
+            complete.accept(new InstallResult(InstallStatus.DOWNLOAD_FAILED, entry, null, null,
+                    "This install is no longer available to you."));
+            return;
+        }
+        if (NightbreakPluginCatalog.isInstalled(entry)) {
             complete.accept(new InstallResult(InstallStatus.ALREADY_INSTALLED, entry, null, null, null));
             return;
         }
         var folders = new Folders(owner);
         long generation = NightbreakPluginUpdater.lifecycleGeneration(owner);
         var work = NightbreakPluginUpdater.registerAsyncWork(owner, generation);
-        if (work == null) return;
+        if (work == null) {
+            complete.accept(new InstallResult(InstallStatus.DOWNLOAD_FAILED, entry, null, null,
+                    "The plugin is reloading. Try again shortly."));
+            return;
+        }
         try {
             work.attach(Bukkit.getScheduler().runTaskAsynchronously(owner, () -> {
                 if (!work.start()) return;
                 File temp = new File(folders.plugins, "." + UUID.randomUUID() + ".download");
                 try {
                     var version = NightbreakAccount.getPublicPluginVersion(slug, false);
-                    if (!folders.missing(Set.of(slug)).contains(slug)) throw new IOException("Check existing or staged jars.");
-                    if (version == null || version.version == null || version.version.isBlank()
+                    if (!folders.missing(Set.of(slug)).contains(slug))
+                        throw new InstallFailure("Check for existing or unreadable plugin files.");
+                    if (version == null) throw new InstallFailure("Couldn't retrieve the public release information.");
+                    if (version.version == null || version.version.isBlank()
                             || version.checksum == null || !version.checksum.matches("(?i)[0-9a-f]{64}"))
-                        throw new IOException("No verified public release available.");
-                    if (!NightbreakAccount.downloadFirstInstall(slug, temp,
-                            () -> NightbreakPluginUpdater.isLifecycleCurrent(owner, generation)))
-                        throw new IOException("Download failed.");
+                        throw new InstallFailure("No verified public release is available.");
+                    var download = NightbreakAccount.downloadFirstInstall(slug, temp,
+                            () -> NightbreakPluginUpdater.isLifecycleCurrent(owner, generation));
+                    if (!download.success) throw new InstallFailure(transferFailure(download));
                     if (!version.checksum.equalsIgnoreCase(sha256(temp))
                             || !DownloadedPluginJarValidator.validate(temp, entry.allPluginNames(), version.version).valid())
-                        throw new IOException("Download verification failed.");
-                    if (!folders.missing(Set.of(slug)).contains(slug)) throw new IOException("Jar already present.");
+                        throw new InstallFailure("The file failed verification and was discarded.");
+                    if (!folders.missing(Set.of(slug)).contains(slug))
+                        throw new InstallFailure("The plugin folder changed. Check for an existing copy.");
                     if (!NightbreakPluginUpdater.isLifecycleCurrent(owner, generation)) return;
                     // Permission, registration and publication share a single main-thread turn.
                     // The worker owns cleanup until handing the verified file to the lifecycle.
                     Bukkit.getScheduler().callSyncMethod(owner, () -> {
                         if (!player.isOnline() || !player.hasPermission("nightbreak.install")
-                                || NightbreakPluginCatalog.isInstalled(entry)) throw new IOException("Install no longer available.");
+                                || NightbreakPluginCatalog.isInstalled(entry))
+                            throw new InstallFailure("This install is no longer available to you.");
                         var target = new File(folders.plugins, entry.jarFileName());
                         if (NightbreakPluginUpdater.publishIfLifecycleCurrent(owner, generation,
                                 () -> moveWithoutReplacing(temp, target)))
@@ -113,10 +141,16 @@ final class FirstInstall {
                         return true;
                     }).get(5, java.util.concurrent.TimeUnit.SECONDS);
                 } catch (Exception failure) {
+                    Throwable cause = failure instanceof java.util.concurrent.ExecutionException ? failure.getCause() : failure;
+                    String reason = cause instanceof InstallFailure ? cause.getMessage()
+                            : cause instanceof java.util.concurrent.TimeoutException ? "The server was too busy. Try again."
+                            : "Couldn't save the plugin. Check the server log and folder permissions.";
+                    if (!(cause instanceof InstallFailure))
+                        owner.getLogger().log(java.util.logging.Level.WARNING, "Could not install " + entry.displayName(), failure);
                     if (NightbreakPluginUpdater.isLifecycleCurrent(owner, generation))
                         Bukkit.getScheduler().runTask(owner, () -> {
                             if (NightbreakPluginUpdater.isLifecycleCurrent(owner, generation))
-                                complete.accept(new InstallResult(InstallStatus.DOWNLOAD_FAILED, entry, null, null, failure.getMessage()));
+                                complete.accept(new InstallResult(InstallStatus.DOWNLOAD_FAILED, entry, null, null, reason));
                         });
                 } finally {
                     if (temp.exists() && !temp.delete()) temp.deleteOnExit();

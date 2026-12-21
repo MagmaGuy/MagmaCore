@@ -91,18 +91,45 @@ public final class NightbreakSetupMenuHelper {
                                                     String slug,
                                                     NightbreakAccount.AccessInfo accessInfo,
                                                     List<String> downloadLore) {
-        return switch (downloadAccess(slug, SetupContent.linked(), accessInfo)) {
-            case AVAILABLE -> createItem(displayName, description, Material.YELLOW_STAINED_GLASS_PANE,
+        if (slug == null || slug.isBlank())
+            return createItem(displayName, description, Material.YELLOW_STAINED_GLASS_PANE,
                     NightbreakSetupIcons.MODEL_UNLOCKED, downloadLore);
-            case UNLINKED -> createItem(displayName, description, Material.YELLOW_STAINED_GLASS_PANE,
-                    NightbreakSetupIcons.MODEL_LOCKED_UNLINKED, downloadLore);
-            case UNKNOWN -> createItem(displayName, description, Material.CLOCK, null,
-                    List.of("&7Access not verified yet.", "&eClick to check and download."));
-            case DENIED -> createNeedsAccessItem(displayName, description, accessInfo);
-        };
+        var access = downloadAccess(slug, SetupContent.linked(), accessInfo);
+        if (access == DownloadAccess.DENIED) return createNeedsAccessItem(displayName, description, accessInfo);
+        var badge = badge(NightbreakSetup.freePack(slug), access);
+        var lore = new ArrayList<String>();
+        lore.add(badge.label());
+        switch (access) {
+            case UNLINKED -> lore.add("&7Click for a link or manual download.");
+            case UNKNOWN -> lore.add("&7Click to check and download.");
+            case AVAILABLE -> lore.addAll(downloadLore);
+        }
+        return createItem(displayName, description, badge.material(), badge.model(), lore);
     }
 
     enum DownloadAccess { AVAILABLE, UNLINKED, UNKNOWN, DENIED }
+
+    record Badge(Material material, String model, String label) {}
+
+    static Badge badge(Boolean free, DownloadAccess access) {
+        String tier = free == null ? "" : free ? "Free · " : "Premium · ";
+        return switch (access) {
+            case UNLINKED -> Boolean.TRUE.equals(free)
+                    ? new Badge(Material.LIME_STAINED_GLASS_PANE, NightbreakSetupIcons.MODEL_UNLOCKED,
+                            "&aFree · Link to install")
+                    : new Badge(Material.YELLOW_STAINED_GLASS_PANE, NightbreakSetupIcons.MODEL_LOCKED_UNLINKED,
+                            "&e" + tier + "Link to check access");
+            case AVAILABLE -> new Badge(Material.LIGHT_BLUE_STAINED_GLASS_PANE, NightbreakSetupIcons.MODEL_UNLOCKED,
+                    "&a" + tier + "Available to install");
+            case DENIED -> new Badge(Material.PURPLE_STAINED_GLASS_PANE, NightbreakSetupIcons.MODEL_LOCKED_UNPAID,
+                    "&c" + tier + "Locked");
+            case UNKNOWN -> new Badge(Material.CLOCK, null, "&7" + tier + "Access not verified yet");
+        };
+    }
+
+    public static String lockedLabel(String slug) {
+        return badge(NightbreakSetup.freePack(slug), DownloadAccess.DENIED).label();
+    }
 
     static DownloadAccess downloadAccess(String slug, boolean linked, NightbreakAccount.AccessInfo info) {
         if (slug == null || slug.isEmpty()) return DownloadAccess.AVAILABLE;
@@ -125,7 +152,7 @@ public final class NightbreakSetupMenuHelper {
                                                   List<String> description,
                                                   NightbreakAccount.AccessInfo accessInfo) {
         List<String> stateLore = new ArrayList<>();
-        stateLore.add("&dAccount access is required.");
+        stateLore.add(lockedLabel(accessInfo == null ? null : accessInfo.slug));
         stateLore.add("&7Click to view access links.");
         if (accessInfo != null) {
             if (accessInfo.patreonLink != null && !accessInfo.patreonLink.isEmpty()) {

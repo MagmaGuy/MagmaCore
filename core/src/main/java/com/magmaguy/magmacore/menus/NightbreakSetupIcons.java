@@ -1,7 +1,9 @@
 package com.magmaguy.magmacore.menus;
 
+import com.magmaguy.magmacore.nightbreak.NightbreakSetup;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
@@ -44,6 +46,23 @@ public final class NightbreakSetupIcons {
             return additionalResourcePackAvailable.getAsBoolean();
         } catch (Exception | LinkageError ignored) {
             return false;
+        }
+    }
+
+    /** Shared package items must keep their models for other viewers and later redraws. */
+    public static ItemStack forViewer(Player player, ItemStack item) {
+        if (item == null || !NightbreakSetup.needsVanillaIcons(player)) return item;
+        try {
+            var meta = item.getItemMeta();
+            if (meta == null || !meta.hasItemModel()) return item;
+            var key = meta.getItemModel();
+            if (key == null || !key.getNamespace().equals("nightbreak") || !key.getKey().startsWith("ui/")) return item;
+            var copy = item.clone();
+            meta.setItemModel(null);
+            copy.setItemMeta(meta);
+            return copy;
+        } catch (LinkageError ignored) {
+            return item; // Older Bukkit versions have no item model component.
         }
     }
 
