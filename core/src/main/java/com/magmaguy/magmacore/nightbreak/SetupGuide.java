@@ -47,7 +47,7 @@ final class SetupGuide {
             case "cannonrtp" -> "Place cannons and check where they send players.";
             case "resourcepackmanager" -> "Check how your server delivers resource packs.";
             case "freeminecraftmodels" -> "Explore furniture, pets and mounts in the model menu.";
-            case "elitemobs" -> "Browse dungeon destinations or visit the Adventurer's Guild.";
+            case "elitemobs" -> "Use Setup to manage the Guild hub, dungeons, events and model packs.";
             default -> "";
         };
         var next = ui.page(name(slug), name(slug), about);
@@ -63,11 +63,7 @@ final class SetupGuide {
                             () -> browse("schematics", "Schematics", 0, this::home));
                 }
             }
-            case "elitemobs" -> {
-                if (player.hasPermission("elitemobs.command")) discovery(next);
-                if (player.hasPermission("elitemobs.adventurersguild.command"))
-                    command(next, "Adventurer's Guild", Material.OAK_DOOR, "Visit the guild", "em adventurersguild");
-            }
+            case "elitemobs" -> destinationsButton(next, this::home);
             case "freeminecraftmodels" -> {
                 if (player.hasPermission("freeminecraftmodels.menu")) discovery(next);
             }
@@ -89,10 +85,8 @@ final class SetupGuide {
     void discovery(SetupPage page) {
         switch (slug) {
             case "elitemobs" -> {
-                if (player.hasPermission("elitemobs.command")) {
-                    command(page, "Explore dungeons", Material.DIAMOND_SWORD, name(slug) + " · Browse destinations", "em teleportsdialog");
-                    return;
-                }
+                destinationsButton(page, back);
+                return;
             }
             case "freeminecraftmodels" -> {
                 if (player.hasPermission("freeminecraftmodels.menu")) {
@@ -125,6 +119,45 @@ final class SetupGuide {
     private void maps(SetupPage page, Runnable previous) {
         ui.add(page, "Play a map", Material.BOW, name(slug) + " · Choose an in-season level",
                 () -> browse("levels", "Available maps", 0, previous));
+    }
+
+    private void destinationsButton(SetupPage page, Runnable previous) {
+        ui.add(page, "EliteMobs destinations", Material.COMPASS, "Visit the Guild hub or choose an adventure",
+                () -> destinations(0, previous));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void destinations(int requested, Runnable previous) {
+        var owner = peer();
+        if (owner == null || !session.snapshot().manage.containsKey(slug)) {
+            previous.run();
+            return;
+        }
+        var response = owner.call(player, "destinations");
+        // A previous plugin build may not yet expose its destinations.
+        var entries = response instanceof Map<?, ?> ? (Map<String, List<String>>) response : Map.<String, List<String>>of();
+        var ids = List.copyOf(entries.keySet());
+        int pages = Math.max(1, Math.ceilDiv(ids.size(), 6));
+        int page = Math.clamp(requested, 0, pages - 1);
+        String message = response == null ? "Open EliteMobs setup to manage content."
+                : ids.isEmpty() ? "No destinations available. Only installed places you can visit appear here. Events and model packs stay in Setup."
+                : "";
+        String title = "Destinations" + (pages > 1 ? "  §b" + (page + 1) + "/" + pages : "");
+        var next = ui.page(title, "EliteMobs destinations", message);
+        for (String id : ids.subList(page * 6, Math.min(ids.size(), page * 6 + 6))) {
+            var item = entries.get(id);
+            ui.add(next, SetupCopy.shorten(item.get(0), 34), Material.valueOf(item.get(2)), item.get(1), () -> {
+                Object result = owner.call(player, "visit", id);
+                if ("menu".equals(result))
+                    session.destinationReturn = new SetupWizard.DestinationReturn(slug, () -> destinations(page, previous));
+                else if ("travel".equals(result)) session.end("");
+                else destinations(page, previous);
+            });
+        }
+        pagination(next, ids.size(), page, index -> destinations(index, previous));
+        if (player.hasPermission("elitemobs.setup"))
+            command(next, "Set up content", Material.COMPARATOR, "Install and manage all EliteMobs packs", "em setup");
+        ui.show(next, previous);
     }
 
     private void command(SetupPage page, String label, Material icon, String detail, String command) {
@@ -205,7 +238,11 @@ final class SetupGuide {
         int page = Math.clamp(requested, 0, Math.max(0, (options.size() - 1) / 6));
         for (String id : options.subList(page * 6, Math.min(options.size(), page * 6 + 6)))
             ui.add(next, SetupCopy.shorten(id, 34), Material.PAPER, id + "\n" + detail.apply(id), () -> select.accept(id));
+        pagination(next, options.size(), page, open);
+    }
+
+    private void pagination(SetupPage next, int size, int page, IntConsumer open) {
         if (page > 0) ui.add(next, "Previous page", Material.ARROW, "", () -> open.accept(page - 1));
-        if (page * 6 + 6 < options.size()) ui.add(next, "Next page", Material.ARROW, "", () -> open.accept(page + 1));
+        if (page * 6 + 6 < size) ui.add(next, "Next page", Material.ARROW, "", () -> open.accept(page + 1));
     }
 }

@@ -115,6 +115,18 @@ final class SetupWizard implements Listener {
         return true;
     }
 
+    record DestinationReturn(String owner, Runnable resume) {}
+
+    boolean returnToDestinations(Player player, String slug) {
+        var session = sessions.get(player.getUniqueId());
+        if (session == null || !session.current() || session.page != null) return false;
+        var target = session.destinationReturn;
+        if (target == null || !slug.equals(target.owner())) return false;
+        session.destinationReturn = null;
+        session.runAction(target.resume());
+        return true;
+    }
+
     void review(Player player, String owner, String filter, Set<String> packs) {
         if (writing != null && System.currentTimeMillis() < busyUntil) {
             player.sendMessage("§eSetup is busy. Please try again shortly.");
@@ -279,6 +291,7 @@ final class SetupWizard implements Listener {
         boolean worldEdit;
         Set<String> missingLinks = Set.of();
         boolean browsing;
+        DestinationReturn destinationReturn;
 
         Session(Player player, boolean inventory, SetupPlan initial) {
             this.player = player;

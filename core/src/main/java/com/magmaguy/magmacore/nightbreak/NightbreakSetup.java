@@ -4,6 +4,7 @@ import com.magmaguy.magmacore.initialization.PluginInitializationManager;
 import com.magmaguy.magmacore.initialization.PluginInitializationState;
 import com.magmaguy.magmacore.translations.TranslationLanguages;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -55,6 +56,20 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
 
     public static void browser(String id, Supplier<List<String>> values) {
         local.browsers.put(id, values);
+    }
+
+    /** The owner supplies only destinations this player can visit, in display order. */
+    public record Destination(String id, String label, String detail, Material icon, boolean opensMenu, Runnable visit) {}
+    private Function<Player, List<Destination>> destinations = player -> List.of();
+
+    public static void destinations(Function<Player, List<Destination>> provider) {
+        local.destinations = provider;
+    }
+
+    public static boolean returnToDestinations(Player player) {
+        var peers = peers();
+        return local != null && !peers.isEmpty()
+                && Boolean.TRUE.equals(peers.getFirst().call(player, "returnToDestinations", local.slug));
     }
 
     /** Root commands already enforce their own permission. Only send the local plugin's id. */
@@ -362,6 +377,23 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
                 yield null;
             }
             case "guide", "explore" -> wizard.guide(player, request);
+            case "returnToDestinations" -> wizard.returnToDestinations(player, request.get(1));
+            case "destinations", "visit" -> {
+                if (!player.hasPermission(spec.setupPermission()) && !player.hasPermission(spec.adminPermission()))
+                    yield null;
+                var available = destinations.apply(player);
+                if (request.getFirst().equals("visit")) {
+                    // Re-resolve by stable ID. A reload or a permission change can invalidate a visible button.
+                    var target = available.stream().filter(d -> d.id().equals(request.get(1))).findFirst();
+                    if (target.isEmpty()) yield null;
+                    target.get().visit().run();
+                    yield target.get().opensMenu() ? "menu" : "travel";
+                }
+                var entries = new LinkedHashMap<String, List<String>>();
+                for (var destination : available)
+                    entries.put(destination.id(), List.of(destination.label(), destination.detail(), destination.icon().name()));
+                yield entries;
+            }
             case "help" -> com.magmaguy.magmacore.command.CommandManager.helpFor(player);
             case "browse" -> {
                 var values = browsers.get(request.get(1));
