@@ -58,6 +58,15 @@ subprojects {
             includeEmptyDirs = false
         }
         sourceSets.main { java.srcDir(mindSources) }
+        val packetSources = tasks.register<Sync>("generatePacketSources") {
+            from(rootProject.file("nms/packets-shared/src/main/java"))
+            if (adapterName != "v26") from(rootProject.file("nms/packets-shared/src/legacy/java"))
+            into(layout.buildDirectory.dir("generated-packets/java"))
+            filter { line -> line.replace("packetshared", adapterName) }
+            eachFile { path = path.replace("packetshared", adapterName) }
+            includeEmptyDirs = false
+        }
+        sourceSets.main { java.srcDir(packetSources) }
         dependencies { "compileOnly"(project(":core")) }
     }
 

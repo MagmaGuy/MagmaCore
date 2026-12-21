@@ -299,6 +299,7 @@ public class PacketInteractionListener implements Listener {
         com.magmaguy.easyminecraftgoals.internal.PoseBacklog.clearViewer(player.getUniqueId());
         com.magmaguy.easyminecraftgoals.internal.PacketPassengerRegistry.clearViewer(player.getUniqueId());
         com.magmaguy.easyminecraftgoals.internal.PacketEquipmentVeil.clearViewer(player.getUniqueId());
+        com.magmaguy.easyminecraftgoals.internal.PacketBarriers.clearViewer(player.getUniqueId());
         com.magmaguy.easyminecraftgoals.internal.PacketHeadHat.clearViewer(player.getUniqueId());
         com.magmaguy.easyminecraftgoals.internal.PacketNameTagTeams.clearViewer(player.getUniqueId());
         Channel channel = playerChannels.remove(player.getUniqueId());
@@ -398,7 +399,8 @@ public class PacketInteractionListener implements Listener {
             if (msg instanceof ClientboundSetPlayerTeamPacket teamPacket) restoreHeldEntries(ctx, teamPacket);
             if (msg instanceof net.minecraft.network.protocol.Packet<?> packet) {
                 UUID viewer = player.getUniqueId();
-                msg = EquipmentPackets.veil(viewer, HeadHatPackets.apply(viewer, PassengerPackets.compose(viewer, packet)));
+                packet = EquipmentPackets.veil(viewer, HeadHatPackets.apply(viewer, PassengerPackets.compose(viewer, packet)));
+                msg = BarrierPackets.apply(viewer, packet);
             }
             super.write(ctx, msg, promise);
         }
