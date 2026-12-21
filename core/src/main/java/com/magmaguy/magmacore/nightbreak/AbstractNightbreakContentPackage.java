@@ -115,7 +115,7 @@ public abstract class AbstractNightbreakContentPackage extends ContentPackage im
     @Override
     protected void doDownload(Player player) {
         player.closeInventory();
-        if (isMarkedComingSoon()) {
+        if (NightbreakContentManager.isUnreleased(this)) {
             doShowComingSoon(player);
             return;
         }
@@ -128,10 +128,6 @@ public abstract class AbstractNightbreakContentPackage extends ContentPackage im
 
         if (!NightbreakAccount.hasToken()) {
             NightbreakSetupMenuHelper.sendNoTokenPrompt(player, getPluginDisplayName(), getContentPageUrl());
-            return;
-        }
-        if (NightbreakContentManager.isKnownUnpublished(slug)) {
-            Logger.sendSimpleMessage(player, "&e" + getDisplayName() + "&e hasn't been released on Nightbreak yet.");
             return;
         }
 

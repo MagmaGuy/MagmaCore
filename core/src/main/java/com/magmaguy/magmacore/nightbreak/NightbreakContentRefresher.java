@@ -5,6 +5,7 @@ import com.magmaguy.magmacore.util.Logger;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.time.Duration;
@@ -131,19 +132,19 @@ public class NightbreakContentRefresher {
                 cancelOnce.run();
                 return;
             }
-            Map<String, NightbreakAccount.VersionInfo> versionInfoBySlug = new LinkedHashMap<>();
             NightbreakAccount account = NightbreakAccount.getInstance();
-            if (account != null) {
-                versionInfoBySlug.putAll(account.getAllVersions());
+            Map<String, NightbreakAccount.VersionInfo> versionInfoBySlug;
+            try {
+                versionInfoBySlug = NightbreakAccount.fetchPublicVersions();
+            } catch (IOException failure) {
+                Logger.warn("Error getting DLC versions: " + failure.getMessage());
+                versionInfoBySlug = Map.of();
             }
             if (!operationCurrent.getAsBoolean()) {
                 cancelOnce.run();
                 return;
             }
-            if (!versionInfoBySlug.isEmpty()) {
-                NightbreakContentManager.getVersionCache().clear();
-                NightbreakContentManager.getVersionCache().putAll(versionInfoBySlug);
-            }
+            NightbreakContentManager.cachePublishedVersions(versionInfoBySlug);
 
             Map<String, NightbreakAccount.AccessInfo> accessInfoBySlug = new LinkedHashMap<>();
             List<T> newlyOutdated = new ArrayList<>();
@@ -155,7 +156,7 @@ public class NightbreakContentRefresher {
                 }
                 String slug = contentPackage.getNightbreakSlug();
                 if (slug == null || slug.isEmpty()) continue;
-                if (!versionInfoBySlug.isEmpty() && !versionInfoBySlug.containsKey(slug)) {
+                if (NightbreakContentManager.isKnownUnpublished(slug)) {
                     // Not released on Nightbreak yet, so an access check could only answer DLC_NOT_FOUND.
                     contentPackage.setCachedAccessInfo(null);
                     continue;

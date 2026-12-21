@@ -26,7 +26,6 @@ public class SetupMenuBuilder {
 
     private final JavaPlugin plugin;
     private final Player player;
-    private final List<SetupMenu.SetupMenuFilter> filters = new ArrayList<>();
 
     private String title = "Setup menu";
     private String titleIconPrefix = MENU_SKIN_PREFIX;
@@ -120,12 +119,25 @@ public class SetupMenuBuilder {
             return null;
         }
 
-        // Packages that are not released yet leave the main list and the filters for their own Coming soon category.
+        MenuButton bulk = null;
+        List<ContentPackage> extras = new ArrayList<>();
+        for (ContentPackage extra : appendedPackages) {
+            if (management != null && extra instanceof DownloadAllContentPackage<?>) bulk = extra;
+            else extras.add(extra);
+        }
+
+        // Re-evaluate the same package instances when the asynchronous catalog check finishes.
+        List<? extends ContentPackage> snapshot = List.copyOf(packages);
+        return new SetupMenu(plugin, player, infoButton, () -> group(snapshot, extras), toolbarButtons, menuTitle(),
+                management, bulk);
+    }
+
+    private SetupMenu.ContentGroups group(List<? extends ContentPackage> packages, List<ContentPackage> extras) {
         List<ContentPackage> released = new ArrayList<>();
         List<ContentPackage> comingSoon = new ArrayList<>();
         for (ContentPackage pkg : packages) (pkg.isComingSoon() ? comingSoon : released).add(pkg);
 
-        filters.clear();
+        List<SetupMenu.SetupMenuFilter> filters = new ArrayList<>();
         for (FilterDefinition filterDefinition : filterDefinitions) {
             ItemStack filterItem = ItemStackGenerator.generateItemStack(filterDefinition.material(), filterDefinition.name());
             List<ContentPackage> filtered = filterPackages(released, filterDefinition.predicate());
@@ -136,12 +148,11 @@ public class SetupMenuBuilder {
 
         List<ContentPackage> finalPackages = new ArrayList<>(prependedPackages);
         finalPackages.addAll(released);
-        MenuButton bulk = null;
-        for (ContentPackage extra : appendedPackages) {
-            if (management != null && extra instanceof DownloadAllContentPackage<?>) bulk = extra;
-            else finalPackages.add(extra);
-        }
+        finalPackages.addAll(extras);
+        return new SetupMenu.ContentGroups(finalPackages, filters);
+    }
 
+    private String menuTitle() {
         String finalTitle = title;
         if (management != null && management.hasContentPackages()) {
             // Fit the narrow title area of the existing five-row resource pack.
@@ -152,8 +163,7 @@ public class SetupMenuBuilder {
             finalTitle = ChatColor.WHITE + titleIconPrefix + finalTitle;
         }
 
-        return new SetupMenu(plugin, player, infoButton, finalPackages, filters, toolbarButtons, finalTitle,
-                management, bulk);
+        return finalTitle;
     }
 
     private record FilterDefinition(Material material,

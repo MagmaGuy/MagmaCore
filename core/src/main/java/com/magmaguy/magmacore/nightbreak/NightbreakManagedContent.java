@@ -23,12 +23,10 @@ public interface NightbreakManagedContent {
 
     void setCachedAccessInfo(NightbreakAccount.AccessInfo accessInfo);
 
-    /**
-     * True when the plugin itself holds this package back until a later release, whatever the Nightbreak catalog
-     * says. Such a package is never downloaded, and the setup menu lists it under Coming soon until it is.
-     */
+    /** @deprecated Publication is determined by the public catalog, never by plugin defaults. */
+    @Deprecated
     default boolean isMarkedComingSoon() {
-        return false;
+        return NightbreakContentManager.isUnreleased(this);
     }
 
     default CompletableFuture<Void> enableAfterDownload() {

@@ -28,7 +28,16 @@ public class NightbreakContentManager {
 
     private static final Map<String, CachedAccess> accessCache = new ConcurrentHashMap<>();
     @Getter
-    private static final Map<String, NightbreakAccount.VersionInfo> versionCache = new ConcurrentHashMap<>();
+    private static volatile Map<String, NightbreakAccount.VersionInfo> versionCache = Map.of();
+
+    /** Publish one complete API response. Never expose a partially populated catalog to open menus. */
+    public static void cachePublishedVersions(Map<String, NightbreakAccount.VersionInfo> versions) {
+        if (!versions.isEmpty()) versionCache = Map.copyOf(versions);
+    }
+
+    static void resetVersionsForTests() {
+        versionCache = Map.of();
+    }
 
     private static final long CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -59,12 +68,12 @@ public class NightbreakContentManager {
      * offers the package, but it has not been released yet. False whenever the catalog is unavailable.
      */
     public static boolean isKnownUnpublished(String slug) {
-        return slug != null && !slug.isEmpty() && !versionCache.isEmpty() && !versionCache.containsKey(slug);
+        var published = versionCache;
+        return slug != null && !slug.isBlank() && !published.isEmpty() && !published.containsKey(slug);
     }
 
-    /** True when a package is not released yet: its plugin marks it coming soon, or the catalog does not list it. */
     public static boolean isUnreleased(NightbreakManagedContent content) {
-        return content.isMarkedComingSoon() || isKnownUnpublished(content.getNightbreakSlug());
+        return isKnownUnpublished(content.getNightbreakSlug());
     }
 
     /**

@@ -20,6 +20,7 @@ import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.*;
+import java.util.function.Supplier;
 
 import static com.magmaguy.magmacore.menus.ContentPackage.ContentState;
 
@@ -31,8 +32,9 @@ public class SetupMenu {
     private final Player player;
     private final JavaPlugin ownerPlugin;
     private final MenuButton infoButton;
-    private final List<? extends ContentPackage> contentPackages;
-    private final List<SetupMenuFilter> filterList;
+    record ContentGroups(List<? extends ContentPackage> packs, List<SetupMenuFilter> filters) {}
+    private final Supplier<ContentGroups> groupPackages;
+    private ContentGroups groups;
     private final List<MenuButton> toolbarButtons;
     private final NightbreakPluginSpec spec;
     private final MenuButton bulk;
@@ -130,17 +132,18 @@ public class SetupMenu {
                      List<SetupMenuFilter> filterList,
                      List<MenuButton> toolbarButtons,
                      String title) {
-        this(ownerPlugin, player, infoButton, mainContentList, filterList, toolbarButtons, title, null, null);
+        this(ownerPlugin, player, infoButton, () -> new ContentGroups(mainContentList, List.copyOf(filterList)),
+                toolbarButtons, title, null, null);
     }
 
     SetupMenu(JavaPlugin ownerPlugin, Player player, MenuButton infoButton,
-              List<? extends ContentPackage> mainContentList, List<SetupMenuFilter> filterList,
-              List<MenuButton> toolbarButtons, String title, NightbreakPluginSpec spec, MenuButton bulk) {
+              Supplier<ContentGroups> groupPackages, List<MenuButton> toolbarButtons,
+              String title, NightbreakPluginSpec spec, MenuButton bulk) {
         this.ownerPlugin = ownerPlugin;
         this.player = player;
         this.infoButton = infoButton;
-        this.contentPackages = mainContentList;
-        this.filterList = List.copyOf(filterList);
+        this.groupPackages = groupPackages;
+        this.groups = groupPackages.get();
         this.toolbarButtons = toolbarButtons == null ? List.of() : List.copyOf(toolbarButtons);
         this.spec = spec;
         this.bulk = bulk;
@@ -167,7 +170,7 @@ public class SetupMenu {
             if (value.value() instanceof Position position && position.expires > System.currentTimeMillis()) {
                 currentPage = position.page;
                 status = position.status;
-                category = filterList.stream().filter(f -> f.name().equals(position.category)).findFirst().orElse(null);
+                category = findCategory(position.category);
             }
             break;
         }
@@ -184,8 +187,10 @@ public class SetupMenu {
     /** One catalog check can serve several viewers, including someone who reopened the menu mid-check. */
     public static void refreshContentFor(JavaPlugin plugin) {
         for (SetupMenu menu : List.copyOf(setupMenus.values())) {
-            if (menu.ownerPlugin != plugin || (menu.screen != Screen.PACKS && menu.screen != Screen.STATUS)) continue;
-            if (menu.inventory.equals(menu.player.getOpenInventory().getTopInventory())) menu.draw();
+            if (menu.ownerPlugin != plugin || !menu.inventory.equals(menu.player.getOpenInventory().getTopInventory())) continue;
+            menu.groups = menu.groupPackages.get();
+            if (menu.category != null) menu.category = menu.findCategory(menu.category.name());
+            if (menu.screen == Screen.PACKS || menu.screen == Screen.STATUS || menu.screen == Screen.CATEGORY) menu.draw();
         }
     }
 
@@ -221,12 +226,16 @@ public class SetupMenu {
         put(slot, button instanceof ContentPackage p ? p.getItemstack() : button.getItemStack(), () -> button.onClick(player));
     }
 
+    private SetupMenuFilter findCategory(String name) {
+        return groups.filters().stream().filter(f -> f.name().equals(name)).findFirst().orElse(null);
+    }
+
     private String categoryName() {
         return category == null ? "All categories" : category.name();
     }
 
     private List<? extends ContentPackage> categoryPacks() {
-        return category == null ? contentPackages : category.contentPackageList;
+        return category == null ? groups.packs() : category.contentPackageList;
     }
 
     private void reviewButton(List<? extends ContentPackage> visible) {
@@ -274,11 +283,11 @@ public class SetupMenu {
         if (currentPage < pages) button(8, Material.ARROW, "&fNext page", () -> { currentPage++; draw(); });
         if (spec == null) {
             control(1, infoButton);
-            if (!filterList.isEmpty()) categoryButton();
+            if (!groups.filters().isEmpty()) categoryButton();
             for (int i = 0; i < Math.min(toolbarButtons.size(), 5); i++) control(3 + i, toolbarButtons.get(i));
         } else {
             nightbreak();
-            if (!filterList.isEmpty()) categoryButton();
+            if (!groups.filters().isEmpty()) categoryButton();
             button(3, Material.HOPPER, "&bStatus &7· &f" + status.label, () -> show(Screen.STATUS),
                     "&7Filter by installation or update status.");
             button(4, Material.PAPER, "&fPage " + currentPage + "/" + pages + " &7· " + visible.size()
@@ -341,7 +350,7 @@ public class SetupMenu {
         back();
         button(4, Material.CHEST, "&fAll categories", () -> choose(null));
         int slot = 10;
-        for (var filter : filterList) put(slot++, filter.itemStack, () -> choose(filter));
+        for (var filter : groups.filters()) put(slot++, filter.itemStack, () -> choose(filter));
     }
 
     private void choose(SetupMenuFilter filter) {

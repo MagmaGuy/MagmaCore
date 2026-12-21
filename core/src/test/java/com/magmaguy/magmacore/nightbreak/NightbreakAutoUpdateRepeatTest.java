@@ -117,7 +117,7 @@ class NightbreakAutoUpdateRepeatTest {
             NightbreakPluginUpdater.shutdown(plugin);
             NightbreakBulkDownloader.shutdown(plugin);
         }
-        NightbreakContentManager.getVersionCache().clear();
+        NightbreakContentManager.resetVersionsForTests();
         NightbreakAccount.resetForTests();
     }
 
@@ -184,6 +184,42 @@ class NightbreakAutoUpdateRepeatTest {
         assertEquals(NightbreakPluginUpdater.DownloadStatus.DOWNLOADED, first.status());
         assertEquals(NightbreakPluginUpdater.DownloadStatus.DOWNLOADED, second.status());
         assertEquals(2, pluginDownloadRequests.get());
+    }
+
+    @Test
+    void publicCatalogReleasesAnUpcomingPackWithoutLoginOrReload() throws Exception {
+        baseUrlScope.close();
+        NightbreakAccount.resetForTests();
+        baseUrlScope = NightbreakAccount.useLoopbackBaseUrlForTests(
+                java.net.URI.create("http://127.0.0.1:" + httpServer.getAddress().getPort()));
+        assertFalse(NightbreakAccount.hasToken());
+        var response = new java.util.concurrent.atomic.AtomicReference<>("{\"versions\":[]}");
+        httpServer.removeContext("/api/dlc/versions");
+        httpServer.createContext("/api/dlc/versions", exchange ->
+                respond(exchange, "application/json", response.get().getBytes(StandardCharsets.UTF_8)));
+
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            RecordingScheduler scheduler = stubBukkit(bukkit, null);
+            TestContent pack = new TestContent("upcoming", 1);
+            Repeating refresh = new Repeating(() -> NightbreakContentRefresher.refreshAsync(
+                    plugin, List.of(pack), ignored -> false, ignored -> {}), 0, 0);
+            scheduler.runDay(refresh);
+            assertFalse(NightbreakContentManager.isUnreleased(pack), "no catalog yet");
+            response.set("""
+                    {"versions":[{"slug":"live","version":"2"},{"slug":"upcoming","version":null}]}
+                    """);
+            scheduler.runDay(refresh);
+            assertTrue(NightbreakContentManager.isUnreleased(pack));
+            assertFalse(NightbreakContentManager.isComingSoon(pack), "local test installs stay manageable");
+            response.set("{\"versions\":[{\"slug\":\"upcoming\",\"version\":\"2\"},{}]}");
+            scheduler.runDay(refresh);
+            assertTrue(NightbreakContentManager.isUnreleased(pack), "discard invalid responses as a whole");
+            response.set("{\"versions\":[{\"slug\":\"upcoming\",\"version\":\"2\"}]}");
+            scheduler.runDay(refresh);
+            assertFalse(NightbreakContentManager.isUnreleased(pack));
+            assertTrue(NightbreakContentManager.isKnownUnpublished("live"), "replace the old catalog");
+            assertEquals(0, contentDownloadRequests.get());
+        }
     }
 
     @Test

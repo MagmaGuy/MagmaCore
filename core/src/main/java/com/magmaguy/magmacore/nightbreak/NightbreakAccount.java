@@ -403,13 +403,21 @@ public class NightbreakAccount {
      */
     public Map<String, VersionInfo> getAllVersions() {
         try {
-            String url = baseUrl() + "/api/dlc/versions";
-            String response = httpGet(url, false);
-            if (response == null) return new HashMap<>();
-            return parseAllVersionsResponse(response);
-        } catch (Exception e) {
+            return fetchPublicVersions();
+        } catch (IOException e) {
             Logger.warn("Error getting all DLC versions: " + e.getMessage());
             return new HashMap<>();
+        }
+    }
+
+    /** The published catalog is public even on servers that have never linked an account. */
+    public static Map<String, VersionInfo> fetchPublicVersions() throws IOException {
+        PublicResponse response = requestPublic(baseUrl() + "/api/dlc/versions", false);
+        if (response.body() == null) throw new IOException("DLC versions returned HTTP " + response.status());
+        try {
+            return parseAllVersionsResponse(response.body());
+        } catch (RuntimeException invalid) {
+            throw new IOException("Invalid DLC versions response", invalid);
         }
     }
 
@@ -717,34 +725,38 @@ public class NightbreakAccount {
 
     private static PublicResponse httpGetPublicResponse(String urlString, boolean logFailures) {
         try {
-            URL url = new URL(urlString);
-            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-            configureScopedTestRedirectPolicy(connection);
-            connection.setRequestMethod("GET");
-            connection.setRequestProperty("Accept", "application/json");
-            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            connection.setReadTimeout(READ_TIMEOUT_MS);
-
-            int responseCode = connection.getResponseCode();
-            if (responseCode == 200) {
-                return new PublicResponse(responseCode, readUtf8Bounded(connection.getInputStream(), MAX_PUBLIC_JSON_BYTES));
-            }
-
-            String errorResponse = null;
-            InputStream errorStream = connection.getErrorStream();
-            if (errorStream != null) {
-                errorResponse = readUtf8Bounded(errorStream, 64 * 1024);
-            }
-            if (logFailures) {
-                logHttpError(urlString, responseCode, errorResponse);
-            }
-            return new PublicResponse(responseCode, null);
+            return requestPublic(urlString, logFailures);
         } catch (IOException e) {
             if (logFailures) {
                 logNetworkFailure(urlString, e.getMessage());
             }
             return new PublicResponse(0, null);
         }
+    }
+
+    private static PublicResponse requestPublic(String urlString, boolean logFailures) throws IOException {
+        URL url = new URL(urlString);
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        configureScopedTestRedirectPolicy(connection);
+        connection.setRequestMethod("GET");
+        connection.setRequestProperty("Accept", "application/json");
+        connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        connection.setReadTimeout(READ_TIMEOUT_MS);
+
+        int responseCode = connection.getResponseCode();
+        if (responseCode == 200) {
+            return new PublicResponse(responseCode, readUtf8Bounded(connection.getInputStream(), MAX_PUBLIC_JSON_BYTES));
+        }
+
+        String errorResponse = null;
+        InputStream errorStream = connection.getErrorStream();
+        if (errorStream != null) {
+            errorResponse = readUtf8Bounded(errorStream, 64 * 1024);
+        }
+        if (logFailures) {
+            logHttpError(urlString, responseCode, errorResponse);
+        }
+        return new PublicResponse(responseCode, null);
     }
 
     private static String readUtf8Bounded(InputStream inputStream, int maximumBytes) throws IOException {
@@ -1211,10 +1223,13 @@ public class NightbreakAccount {
         if (entries == null) throw new IllegalArgumentException("Missing versions array");
         for (JsonElement entry : entries) {
             VersionInfo info = parseVersionInfo(entry.getAsJsonObject());
-            if (info.slug != null) {
-                versions.put(info.slug, info);
-            }
+            if (info.slug == null || info.slug.isBlank()) throw new IllegalArgumentException("Missing DLC slug");
+            // A listing without a downloadable version is still upcoming.
+            if (info.versionInt > 0) versions.put(info.slug, info);
+            else if (info.version != null && !info.version.isBlank() && info.versionInt < 0)
+                throw new IllegalArgumentException("Invalid DLC version");
         }
+        if (versions.isEmpty()) throw new IllegalArgumentException("Empty published catalog");
         return versions;
     }
 
