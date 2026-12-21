@@ -50,8 +50,8 @@ class SetupDialogTest {
 
     @Test void dynamicClicksIncludeCheckboxesAndNeverSendACommand() {
         var page = new SetupPage("Setup", "Plugins", "", 2);
-        page.choices.add(new SetupPage.Choice("betterstructures", "BetterStructures", "Shrines", true));
-        page.choices.add(new SetupPage.Choice("resurrectionchest", "ResurrectionChest", "Death chests at home", false));
+        page.choices.add(new SetupPage.Choice("betterstructures", "BetterStructures", "Shrines", false, true));
+        page.choices.add(new SetupPage.Choice("resurrectionchest", "ResurrectionChest", "Death chests at home", true, false));
         page.button("install", "Install selected", Material.EMERALD, "");
         page.button("preview", "View plugins online", Material.MAP, "");
         page.button("back", "Back", Material.ARROW, "");
@@ -60,8 +60,7 @@ class SetupDialogTest {
         assertEquals(3, dialog.toString().split("dynamic/custom", -1).length - 1);
         assertTrue(dialog.toString().contains("Also recommended"));
         assertFalse(dialog.getAsJsonArray("inputs").get(1).getAsJsonObject().get("initial").getAsBoolean());
-        assertTrue(NightbreakPluginCatalog.recommendationsFor("elitemobs").stream()
-                .anyMatch(r -> SetupPlan.additional(r.slug()) && NightbreakPluginInstaller.released(r.slug())));
+        assertTrue(SetupRecommendations.collect(java.util.List.of("elitemobs"), entry -> true).additional("resurrectionchest"));
         assertFalse(NightbreakPluginInstaller.released("libsdisguises"));
         assertFalse(NightbreakPluginInstaller.released("packetevents"));
     }

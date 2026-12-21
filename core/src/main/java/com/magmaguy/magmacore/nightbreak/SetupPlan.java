@@ -46,8 +46,8 @@ final class SetupPlan {
         if (packs > 0) parts.add(packs + (packs == 1 ? " pack" : " packs"));
         return String.join(", ", parts);
     }
-    final Map<String, Set<String>> suggestions = new TreeMap<>(Comparator.comparingInt(SetupPlan::priority)
-            .thenComparing(Comparator.naturalOrder()));
+    final SetupRecommendations recommendations;
+    final boolean optionalSetup;
     final String revision;
     final String language;
     final boolean pendingPlugins;
@@ -59,6 +59,8 @@ final class SetupPlan {
         newContentMuted = state.getBoolean(SetupReleases.preference(player));
         var stamp = new StringBuilder();
         boolean requestStyle = false;
+        var owners = new LinkedHashSet<String>();
+        boolean noInitialization = true;
         String saved = state.getString("language", "");
         language = SetupCopy.LANGUAGES.containsKey(saved) ? saved : "";
         for (Peer peer : NightbreakSetup.peers()) {
@@ -90,15 +92,17 @@ final class SetupPlan {
                 updates.put(slug, new Update(peer, view.get("version"), packs, installed,
                         view.containsKey("batch") && packs == installed.size()));
             }
-            if (player.hasPermission("nightbreak.install")) view.forEach((key, source) -> {
-                if (!key.startsWith("suggest.")) return;
-                String target = key.substring(8);
-                if (NightbreakPluginCatalog.find(target).filter(NightbreakPluginCatalog::isInstalled).isPresent()
-                        || state.getBoolean("declined." + target)) return;
-                if (target.equals("resourcepackmanager") && existingPackRoute()) return;
-                suggestions.computeIfAbsent(target, ignored -> new LinkedHashSet<>()).add(source);
-            });
+            if (view.containsKey("pending") || view.containsKey("manage")) {
+                noInitialization &= view.containsKey("noInitialization");
+                if (player.hasPermission("nightbreak.install")) owners.add(slug);
+            }
         }
+        // Resolve tiers in the presenter. Older shaded peers only advertised preselected plugins.
+        recommendations = SetupRecommendations.collect(owners, entry ->
+                !NightbreakPluginCatalog.isInstalled(entry) && !state.getBoolean("declined." + entry.slug())
+                        && (!entry.slug().equals("resourcepackmanager") || !existingPackRoute()));
+        // ResourcePackManager has no setup flags. Offer its choices on explicit /nb setup only.
+        optionalSetup = noInitialization && !recommendations.plugins().isEmpty();
         style = requestStyle;
         if (!catalog.isEmpty()) SetupReleases.collect(this, player, state, catalog);
         var installed = state.getConfigurationSection("installed");
@@ -108,7 +112,7 @@ final class SetupPlan {
             notices.put("Get WorldEdit", administrators.getFirst());
         account = !content.isEmpty() && player.hasPermission("nightbreak.login")
                 && !SetupContent.linked() && !state.getBoolean("accountOffered");
-        revision = stamp.append(language).append(suggestions).append(account).toString();
+        revision = stamp.append(language).append(recommendations).append(optionalSetup).append(account).toString();
     }
 
     private static boolean existingPackRoute() {
@@ -117,29 +121,16 @@ final class SetupPlan {
                 .stream().anyMatch(Bukkit.getPluginManager()::isPluginEnabled);
     }
 
-    static boolean additional(String slug) {
-        return slug.equals("resurrectionchest");
-    }
-
-    private static int priority(String slug) {
-        return switch (slug) {
-            case "freeminecraftmodels" -> 0;
-            case "resourcepackmanager" -> 1;
-            case "betterstructures" -> 2;
-            case "resurrectionchest" -> 4;
-            default -> 3;
-        };
-    }
-
     String benefit(String slug) {
+        boolean eliteMobs = style || manage.containsKey("elitemobs");
         return switch (slug) {
-            case "freeminecraftmodels" -> suggestions.get(slug).contains("EliteMobs")
+            case "freeminecraftmodels" -> eliteMobs
                     ? "Free 3D models & mage class" : "Free 3D models";
             case "resourcepackmanager" -> "Automatic resource packs";
-            case "betterstructures" -> "Elite boss shrines (free pack)";
+            case "betterstructures" -> eliteMobs ? "Elite boss shrines (free pack)" : "Structures and dungeons";
             case "resurrectionchest" -> "Death chests at home";
             case "elitemobs" -> "Elite bosses, dungeons and loot";
-            default -> String.join(", ", suggestions.get(slug));
+            default -> SetupWizard.name(slug);
         };
     }
 

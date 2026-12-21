@@ -335,9 +335,10 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
             view.put("currentLanguage", language.get());
         if (spec.hasContentPackages() && player.hasPermission(spec.adminPermission())) view.put("content", slug);
         if (view.containsKey("pending") || view.containsKey("manage")) {
+            if (finish == null) view.put("noInitialization", "true");
+            // Older v1 presenters preselect every suggest.* entry. Never send them an optional install.
             for (var recommendation : NightbreakPluginCatalog.recommendationsFor(slug)) {
-                if ((recommendation.relationType() == NightbreakPluginCatalog.RelationType.RECOMMENDED
-                        || SetupPlan.additional(recommendation.slug()))
+                if (recommendation.relationType() == NightbreakPluginCatalog.RelationType.RECOMMENDED
                         && NightbreakPluginInstaller.released(recommendation.slug()))
                     view.put("suggest." + recommendation.slug(), spec.displayName());
             }

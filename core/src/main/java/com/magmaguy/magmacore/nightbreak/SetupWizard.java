@@ -277,8 +277,7 @@ final class SetupWizard implements Listener {
         String language;
         String summary = "";
         boolean worldEdit;
-        boolean disguises;
-        boolean packetEvents;
+        Set<String> missingLinks = Set.of();
         boolean browsing;
 
         Session(Player player, boolean inventory, SetupPlan initial) {
@@ -327,7 +326,7 @@ final class SetupWizard implements Listener {
                 int i = Integer.parseInt(id.substring(6));
                 var choice = page.choices.get(i);
                 if (!selected.add(choice.slug())) selected.remove(choice.slug());
-                page.choices.set(i, new SetupPage.Choice(choice.slug(), choice.name(), choice.benefit(), !choice.selected()));
+                page.choices.set(i, choice.toggled());
                 page.draw();
                 return;
             }
@@ -367,26 +366,27 @@ final class SetupWizard implements Listener {
         }
 
         void begin() {
-            if (initial.pending.isEmpty()) {
+            if (initial.pending.isEmpty() && !initial.optionalSetup) {
                 setup();
                 return;
             }
             var folders = new FirstInstall.Folders(plugin);
-            var candidates = new LinkedHashSet<>(initial.suggestions.keySet());
-            if ((initial.style || initial.manage.containsKey("elitemobs")) && player.hasPermission("nightbreak.install")) {
-                for (String slug : List.of("libsdisguises", "packetevents"))
-                    if (!NightbreakPluginCatalog.isInstalled(NightbreakPluginCatalog.find(slug).orElseThrow()))
-                        candidates.add(slug);
-            }
+            var candidates = initial.recommendations.candidates();
             Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
                 var missing = folders.missing(candidates);
                 sync(() -> {
-                    disguises = missing.contains("libsdisguises");
-                    packetEvents = missing.contains("packetevents");
+                    missingLinks = missing;
+                    for (String slug : initial.recommendations.plugins().keySet()) {
+                        if (!missing.contains(slug)) continue;
+                        targets.add(slug);
+                        if (!initial.recommendations.additional(slug)) selected.add(slug);
+                    }
+                    if (initial.optionalSetup && targets.isEmpty()) {
+                        setup();
+                        return;
+                    }
                     if (!initial.languages.isEmpty() && language.isEmpty()) steps.add(Step.LANGUAGE);
                     if (initial.style) steps.add(Step.STYLE);
-                    for (String slug : initial.suggestions.keySet()) if (missing.contains(slug)) targets.add(slug);
-                    for (String target : targets) if (!SetupPlan.additional(target)) selected.add(target);
                     // Install and Skip both save. Without recommendations, give Save its own
                     // step so it cannot shadow the account page after the settings are written.
                     steps.add(targets.isEmpty() ? Step.CONFIRM : Step.PLUGINS);
@@ -424,7 +424,7 @@ final class SetupWizard implements Listener {
                 case CONFIRM -> {
                     next = new SetupPage(title(), "Save server setup", selection(), 2);
                     button(next, "save", "§aSave setup", Material.LIME_DYE, selection(), this::commit);
-                    if (disguises) disguiseButton(next);
+                    externalButtons(next);
                 }
                 case LANGUAGE -> {
                     next = new SetupPage(title(), "Choose a language for Nightbreak plugins", "", 3);
@@ -444,13 +444,14 @@ final class SetupWizard implements Listener {
                             }));
                 }
                 case PLUGINS -> {
-                    long primary = targets.stream().filter(slug -> !SetupPlan.additional(slug)).count();
-                    next = new SetupPage(title(), (primary == 0 ? "Free plugin" :
-                            "Highly recommended free plugin" + (primary == 1 ? "" : "s")) + " §fby §6MagmaGuy", "", 2);
+                    long primary = targets.stream().filter(slug -> !initial.recommendations.additional(slug)).count();
+                    String heading = primary == 0 ? "Also recommended" : "Highly recommended free plugin" + (primary == 1 ? "" : "s");
+                    next = new SetupPage(title(), heading + " §fby §6MagmaGuy", "", 2);
                     if (initial.style || initial.manage.containsKey("elitemobs"))
                         next.intro = "EliteMobs works on its own. Some of our best\ncontent needs extra plugins for advanced features.";
                     for (String target : targets)
-                        next.choices.add(new SetupPage.Choice(target, name(target), initial.benefit(target), selected.contains(target)));
+                        next.choices.add(new SetupPage.Choice(target, name(target), initial.benefit(target),
+                                initial.recommendations.additional(target), selected.contains(target)));
                     button(next, "install", "§aInstall selected", Material.EMERALD,
                             "Save setup and download the selected plugins. They start on the next server restart.", this::commit);
                     button(next, "skip", "Save & skip", Material.GRAY_DYE, "Save setup without installing plugins", () -> {
@@ -458,8 +459,8 @@ final class SetupWizard implements Listener {
                         commit();
                     });
                     button(next, "preview", "§bView plugins online", Material.MAP,
-                            "Read about each plugin before installing", () -> preview(false));
-                    if (disguises) disguiseButton(next);
+                            "Read about each plugin before installing", this::preview);
+                    externalButtons(next);
                 }
                 case ACCOUNT -> {
                     account();
@@ -474,32 +475,55 @@ final class SetupWizard implements Listener {
             show(next);
         }
 
-        void disguiseButton(SetupPage next) {
-            button(next, "disguises", "§bLibsDisguises Free", Material.PLAYER_HEAD,
-                    "Highly recommended for NPC disguises. Optional download from Spigot.", () -> preview(true));
+        void externalButtons(SetupPage next) {
+            for (var link : initial.recommendations.links().values()) {
+                if (!missingLinks.contains(link.slug())) continue;
+                var entry = link.entry().orElseThrow();
+                String tier = link.relationType() == NightbreakPluginCatalog.RelationType.ENCOURAGED
+                        ? "Also recommended" : "Highly recommended";
+                button(next, link.slug(), "§b" + entry.displayName(),
+                        link.slug().equals("libsdisguises") ? Material.PLAYER_HEAD : Material.SHIELD,
+                        tier + " · Optional external download", () -> externalPreview(link, tier));
+            }
         }
 
-        void preview(boolean external) {
+        void externalPreview(NightbreakPluginCatalog.Recommendation link, String tier) {
+            var entry = link.entry().orElseThrow();
+            var dependencies = link.dependencyNotes().stream().filter(dep -> missingLinks.contains(dep.slug())).toList();
+            String detail = switch (link.slug()) {
+                case "libsdisguises" -> "Give NPCs custom appearances. The free version on Spigot is enough.";
+                case "worldguard" -> "Protect regions and control where players can build.";
+                default -> ChatColor.translateAlternateColorCodes('&', String.join("\n", entry.summaryLore()));
+            };
+            for (var dep : dependencies) detail += "\nRequires " + name(dep.slug()) + ".";
+            var next = new SetupPage(title(), tier + " · " + entry.displayName(),
+                    detail + "\n\nThis optional plugin is installed separately.", 1);
+            externalLink(next, entry, "Open the public download page");
+            for (var dep : dependencies)
+                externalLink(next, dep.entry().orElseThrow(), "Required by " + entry.displayName());
+            showPreview(next);
+        }
+
+        void externalLink(SetupPage next, NightbreakPluginCatalog.Entry entry, String detail) {
+            String site = entry.publicPageUrl().contains("spigotmc.org/") ? "Spigot" : "Modrinth";
+            next.link("§b" + entry.displayName() + " · " + site, entry.publicPageUrl(), detail);
+        }
+
+        void preview() {
+            var next = new SetupPage(title(), "View plugins online",
+                    "Open a plugin page on Nightbreak.io.\nYour selections stay here.", 1);
+            for (String slug : targets) {
+                var entry = NightbreakPluginCatalog.find(slug).orElseThrow();
+                next.link("§b" + entry.displayName(), entry.publicPageUrl(),
+                        slug.equals("resurrectionchest") ? SetupCopy.RESURRECTION_CHEST : initial.benefit(slug));
+            }
+            showPreview(next);
+        }
+
+        void showPreview(SetupPage next) {
             actions.clear();
             browsing = true;
-            var next = new SetupPage(title(), external ? "Highly recommended · LibsDisguises" : "View plugins online",
-                    external ? "Give NPCs custom appearances. The free version on Spigot is enough for EliteMobs.\n\n"
-                            + "This optional plugin is installed separately."
-                            + (packetEvents ? "\nIt also requires PacketEvents." : "")
-                            : "Open a plugin page on Nightbreak.io.\nYour selections stay here.", 1);
             next.preview = true;
-            if (external) {
-                next.link("§bLibsDisguises Free · Spigot", NightbreakPluginCatalog.find("libsdisguises").orElseThrow().publicPageUrl(),
-                        "Get the free version on Spigot");
-                if (packetEvents) next.link("§bPacketEvents · Modrinth", NightbreakPluginCatalog.find("packetevents").orElseThrow().publicPageUrl(),
-                        "Required by LibsDisguises");
-            } else {
-                for (String slug : targets) {
-                    var entry = NightbreakPluginCatalog.find(slug).orElseThrow();
-                    next.link("§b" + entry.displayName(), entry.publicPageUrl(),
-                            slug.equals("resurrectionchest") ? SetupCopy.RESURRECTION_CHEST : initial.benefit(slug));
-                }
-            }
             button(next, "back", "Back", Material.ARROW, "Keep my choices", this::render);
             show(next);
         }
@@ -616,7 +640,7 @@ final class SetupWizard implements Listener {
             }
             var folders = new FirstInstall.Folders(plugin);
             Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-                var missing = folders.missing(view.suggestions.keySet());
+                var missing = folders.missing(view.recommendations.plugins().keySet());
                 sync(() -> home(plan(player), missing));
             });
         }
@@ -625,7 +649,7 @@ final class SetupWizard implements Listener {
             return !state.read().getBoolean("muteSuggestions." + player.getUniqueId())
                     && view.pending.isEmpty() && view.notices.isEmpty() && view.updates.isEmpty()
                     && (view.newContentMuted || view.releases.isEmpty())
-                    && !view.pendingPlugins && !view.suggestions.isEmpty() && player.hasPermission("nightbreak.plugins");
+                    && !view.pendingPlugins && !view.recommendations.plugins().isEmpty() && player.hasPermission("nightbreak.plugins");
         }
 
         void home(SetupPlan view, Set<String> missing) {
@@ -654,7 +678,7 @@ final class SetupWizard implements Listener {
                 button(next, "plugins", "§bSee all of MagmaGuy's plugins", Material.COMPASS,
                         "Find more plugins and install them for free", () -> run("nightbreak plugins"));
             if (suggestionsAllowed(view))
-                view.suggestions.keySet().stream().filter(missing::contains).findFirst().ifPresent(slug ->
+                view.recommendations.plugins().keySet().stream().filter(missing::contains).findFirst().ifPresent(slug ->
                         button(next, "suggest", "§a" + view.benefit(slug), Material.EMERALD,
                                 "Free plugin · " + name(slug), () -> suggestion(slug)));
             if (!view.manage.isEmpty() || !view.changelogs.isEmpty() || !view.pending.isEmpty())
@@ -866,7 +890,7 @@ final class SetupWizard implements Listener {
         void suggestion(String slug) {
             actions.clear();
             var view = plan(player);
-            if (!view.suggestions.containsKey(slug)) {
+            if (!view.recommendations.plugins().containsKey(slug)) {
                 overview();
                 return;
             }
@@ -876,7 +900,7 @@ final class SetupWizard implements Listener {
                     + "\n\n§eRestart required.", 1);
             button(next, "download", "§aDownload for free", Material.EMERALD, "Download " + name(slug), () -> {
                 end("");
-                if (plan(player).suggestions.containsKey(slug))
+                if (plan(player).recommendations.plugins().containsKey(slug))
                     NightbreakPluginInstaller.downloadPluginAsync(plugin, entry, player, null);
             });
             next.link("§bView online", entry.publicPageUrl(), "Read about " + name(slug));

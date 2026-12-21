@@ -23,7 +23,11 @@ import static com.magmaguy.magmacore.dialog.DialogManager.*;
 final class SetupPage implements InventoryHolder {
     static final String ACTION_PREFIX = "nightbreak:setup/";
     record Button(String id, String label, String detail, Material icon, String url) {}
-    record Choice(String slug, String name, String benefit, boolean selected) {}
+    record Choice(String slug, String name, String benefit, boolean additional, boolean selected) {
+        Choice toggled() {
+            return new Choice(slug, name, benefit, additional, !selected);
+        }
+    }
 
     final String token = UUID.randomUUID().toString();
     final List<Button> actions = new ArrayList<>();
@@ -105,7 +109,8 @@ final class SetupPage implements InventoryHolder {
         for (int i = 0; i < choices.size(); i++) {
             Choice choice = choices.get(i);
             String key = "p" + i;
-            String label = (SetupPlan.additional(choice.slug) ? "§eAlso recommended:\n§b" : "§b") + choice.name;
+            boolean startsAdditional = i > 0 && choice.additional && !choices.get(i - 1).additional;
+            String label = (startsAdditional ? "§eAlso recommended:\n§b" : "§b") + choice.name;
             dialog.addInput(BooleanInput.of(key, label + " §8• §f" + choice.benefit).initial(choice.selected));
         }
         for (int i = 0; i < actions.size(); i++) {
@@ -119,7 +124,7 @@ final class SetupPage implements InventoryHolder {
             };
             String label = compact ? switch (button.id) {
                 case "preview" -> "§bView online";
-                case "disguises" -> "§bLibsDisguises";
+                case "libsdisguises" -> "§bLibsDisguises";
                 default -> button.label;
             } : button.label;
             var control = ActionButton.of(label, action).width(width);
@@ -156,14 +161,14 @@ final class SetupPage implements InventoryHolder {
             slots.put(slot, "toggle" + i);
             inventory.setItem(slot, item(choice.selected ? Material.LIME_DYE : Material.GRAY_DYE,
                     (choice.selected ? "§a✓ " : "§7○ ") + choice.name,
-                    (SetupPlan.additional(choice.slug) ? "§eAlso recommended\n" : "") + choice.benefit
+                    (choice.additional ? "§eAlso recommended\n" : "") + choice.benefit
                             + (choice.slug.equals("resurrectionchest") ? "\n" + SetupCopy.RESURRECTION_CHEST : "")
                             + "\n\n" + (choice.selected ? "§aSelected · Tap to remove" : "§7Tap to select")));
         }
         var buttons = actions.stream().filter(b -> !b.id.equals("back")).toList();
         for (Button button : actions) {
             int i = buttons.indexOf(button);
-            int slot = i < 0 ? 45 : buttons.size() > 4 ? 10 + i / 7 * 9 + i % 7
+            int slot = i < 0 ? 45 : buttons.size() > (size > 0 ? 5 : 4) ? 10 + i / 7 * 9 + i % 7
                     : centered(i, buttons.size(), size > 0 ? 4 : 3);
             slots.put(slot, button.id);
             inventory.setItem(slot, SetupCopy.LANGUAGES.containsKey(button.id) ? languageItem(button)
