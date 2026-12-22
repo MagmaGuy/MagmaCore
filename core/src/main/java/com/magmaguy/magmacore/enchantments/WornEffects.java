@@ -1,5 +1,6 @@
 package com.magmaguy.magmacore.enchantments;
 
+import com.magmaguy.magmacore.util.ItemDataReader;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
@@ -108,7 +109,7 @@ final class WornEffects implements Listener, AutoCloseable {
      * without copying the item. Empty when it carries none.
      */
     private static Map<String, String> identities(ItemStack item) {
-        if (item == null || item.getType().isAir() || !item.hasItemMeta()) return Map.of();
+        if (item == null || item.getType().isAir() || !ItemDataReader.mayCarry(item, EnchantmentItemData.ROOT)) return Map.of();
         Map<String, Integer> levels;
         try {
             levels = EnchantmentItemData.read(item.getItemMeta());

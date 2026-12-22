@@ -1,6 +1,7 @@
 package com.magmaguy.magmacore.enchantments;
 
 import com.magmaguy.magmacore.util.ChatColorConverter;
+import com.magmaguy.magmacore.util.ItemDataReader;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -141,7 +142,7 @@ public final class ItemSets {
         Map<String, Set<Slot>> worn = null;
         for (int index = 0; index <= 40; index++) {
             ItemStack item = inventory.getItem(index);
-            if (item == null || item.getType().isAir() || !item.hasItemMeta()) continue;
+            if (item == null || item.getType().isAir() || !ItemDataReader.mayCarry(item, PRESENTATION)) continue;
             ItemMeta meta = item.getItemMeta();
             if (!meta.getPersistentDataContainer().has(PRESENTATION)) continue;
             if (worn == null) worn = equippedPieces(EnchantmentActions.captureEquipment(player), EnchantmentDefinitions::resolve);
@@ -278,7 +279,7 @@ public final class ItemSets {
     }
 
     private static Map<String, Integer> custom(ItemStack item) {
-        if (item == null || item.getType().isAir() || !item.hasItemMeta()) return Map.of();
+        if (item == null || item.getType().isAir() || !ItemDataReader.mayCarry(item, EnchantmentItemData.ROOT)) return Map.of();
         return custom(item.getItemMeta());
     }
 

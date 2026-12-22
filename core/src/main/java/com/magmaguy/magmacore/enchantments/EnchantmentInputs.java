@@ -1,6 +1,7 @@
 package com.magmaguy.magmacore.enchantments;
 
 import com.magmaguy.magmacore.scripting.ScriptHook;
+import com.magmaguy.magmacore.util.ItemDataReader;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.entity.*;
@@ -183,7 +184,7 @@ public final class EnchantmentInputs implements Listener {
     /** The checks capture makes before reading meta; an item failing them never yields a source. */
     private static boolean mayCarryEnchantments(ItemStack item) {
         return item != null && !item.getType().isAir() && item.getType() != org.bukkit.Material.ENCHANTED_BOOK
-                && item.hasItemMeta();
+                && ItemDataReader.mayCarry(item, EnchantmentItemData.ROOT);
     }
 
     private static final class InputFacts {

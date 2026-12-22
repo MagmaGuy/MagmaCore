@@ -1,5 +1,6 @@
 package com.magmaguy.magmacore.enchantments;
 
+import com.magmaguy.magmacore.util.ItemDataReader;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
@@ -84,7 +85,7 @@ final class ItemSetRefresher implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void interact(PlayerInteractEvent event) {
         ItemStack item = event.getItem();
-        if (item != null && item.hasItemMeta()
+        if (item != null && ItemDataReader.mayCarry(item, ItemSets.PRESENTATION)
                 && item.getItemMeta().getPersistentDataContainer().has(ItemSets.PRESENTATION)) schedule(event.getPlayer());
     }
 
