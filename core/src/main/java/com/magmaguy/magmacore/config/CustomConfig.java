@@ -215,7 +215,8 @@ public class CustomConfig {
                 }
                 fields.setFile(file);
                 fields.setFileConfiguration(YamlConfiguration.loadConfiguration(file));
-                fields.setEnabled(false);
+                // Not setEnabled: a subclass may save that to the file, as the owner's own choice.
+                fields.isEnabled = false;
                 addCustomConfigFields(file.getName(), fields);
             } catch (Exception constructionFailure) {
                 Logger.warn("Could not retain disabled configuration " + file.getName() + ": "
