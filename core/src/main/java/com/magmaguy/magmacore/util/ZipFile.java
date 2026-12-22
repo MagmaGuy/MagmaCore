@@ -272,7 +272,7 @@ public class ZipFile {
          */
         public static void zip(File file, String destZipFile) throws FileNotFoundException, IOException {
             try (FileOutputStream fileOutputStream = new FileOutputStream(destZipFile);
-                 ZipOutputStream zos = new ZipOutputStream(fileOutputStream)) {
+                 ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(fileOutputStream, 64 * 1024))) {
                 // Zip a directory's contents rather than wrapping them in the directory itself.
                 if (file.isDirectory()) {
                     File[] children = file.listFiles();
