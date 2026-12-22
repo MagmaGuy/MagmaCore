@@ -1377,6 +1377,7 @@ public class ConfigurationImporter {
             jsonMap = readerGson.fromJson(reader, Map.class);
         }
         if (jsonMap == null) throw new IOException("the file is empty");
+        if (jsonMap.get("elements") == null) throw new IOException("the file has no elements");
 
         // Detect version and merge groups with outliner
         int blockBenchVersion = detectVersion(jsonMap);
@@ -1392,7 +1393,8 @@ public class ConfigurationImporter {
         // Note: We don't put "groups" in minifiedMap since they're now merged into outliner
 
         ArrayList<Map> minifiedTextures = new ArrayList<>();
-        ((ArrayList) jsonMap.get("textures")).forEach(innerMap -> minifiedTextures.add(Map.of(
+        // Blockbench leaves the list out of a model that has no textures.
+        if (jsonMap.get("textures") != null) ((ArrayList) jsonMap.get("textures")).forEach(innerMap -> minifiedTextures.add(Map.of(
                 "source", ((LinkedTreeMap) innerMap).get("source"),
                 "id", ((LinkedTreeMap) innerMap).get("id"),
                 "name", ((LinkedTreeMap) innerMap).get("name"))

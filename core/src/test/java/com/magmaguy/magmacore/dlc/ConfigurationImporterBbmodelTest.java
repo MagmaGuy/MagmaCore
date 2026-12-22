@@ -72,6 +72,16 @@ class ConfigurationImporterBbmodelTest {
     }
 
     @Test
+    void aModelWithoutTexturesIsImported() throws IOException {
+        Files.writeString(imports.resolve("untextured.bbmodel"),
+                "{\"meta\":{\"format_version\":\"4.10\"},\"elements\":[],\"outliner\":[]}");
+
+        runImporter();
+
+        assertEquals(List.of("untextured.fmmodel"), names(fmm.resolve("models")));
+    }
+
+    @Test
     void anImportedModelLeavesTheImportsFolderButItsSourceIsKept() throws IOException {
         Path model = Files.writeString(imports.resolve("chair.bbmodel"), MODEL);
 
