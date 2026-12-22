@@ -16,6 +16,8 @@ import com.magmaguy.magmacore.util.ChatColorConverter;
 import org.luaj.vm2.LuaTable;
 import org.luaj.vm2.LuaValue;
 
+import static com.magmaguy.magmacore.scripting.tables.LuaTableSupport.memberName;
+
 public class LuaLivingEntityTable {
 
     public static LuaTable build(LivingEntity entity) {
@@ -30,11 +32,11 @@ public class LuaLivingEntityTable {
         });
         LuaTableSupport.lazyField(table, "is_alive", () -> LuaValue.valueOf(!entity.isDead()));
 
-        table.set("set_ai", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("set_ai"), LuaTableSupport.tableMethod(table, args -> {
             entity.setAI(args.checkboolean(1));
             return LuaValue.NIL;
         }));
-        table.set("set_owner", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("set_owner"), LuaTableSupport.tableMethod(table, args -> {
             if (!(entity instanceof org.bukkit.entity.Tameable tameable)) return LuaValue.FALSE;
             Player owner = Bukkit.getPlayer(java.util.UUID.fromString(args.checkjstring(1)));
             if (owner == null) return LuaValue.FALSE;
@@ -43,64 +45,64 @@ public class LuaLivingEntityTable {
             return LuaValue.TRUE;
         }));
 
-        table.set("damage", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("damage"), LuaTableSupport.tableMethod(table, args -> {
             entity.damage(args.checkdouble(1));
             return LuaValue.NIL;
         }));
 
-        table.set("push", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("push"), LuaTableSupport.tableMethod(table, args -> {
             entity.setVelocity(entity.getVelocity().add(
                 new Vector(args.checkdouble(1), args.checkdouble(2), args.checkdouble(3))));
             return LuaValue.NIL;
         }));
 
-        table.set("set_facing", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("set_facing"), LuaTableSupport.tableMethod(table, args -> {
             entity.teleport(entity.getLocation().setDirection(
                 new Vector(args.checkdouble(1), args.checkdouble(2), args.checkdouble(3))));
             return LuaValue.NIL;
         }));
 
-        table.set("has_potion_effect", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("has_potion_effect"), LuaTableSupport.tableMethod(table, args -> {
             PotionEffectType type = PotionEffectType.getByName(args.checkjstring(1));
             return LuaValue.valueOf(type != null && entity.hasPotionEffect(type));
         }));
-        table.set("add_potion_effect", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("add_potion_effect"), LuaTableSupport.tableMethod(table, args -> {
             PotionEffectType type = PotionEffectType.getByName(args.checkjstring(1));
             if (type != null)
                 entity.addPotionEffect(new PotionEffect(type, args.checkint(2), args.checkint(3)));
             return LuaValue.NIL;
         }));
 
-        table.set("remove_potion_effect", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("remove_potion_effect"), LuaTableSupport.tableMethod(table, args -> {
             PotionEffectType type = PotionEffectType.getByName(args.checkjstring(1));
             if (type != null) entity.removePotionEffect(type);
             return LuaValue.NIL;
         }));
 
         // get_scale() -> current entity scale (defaults to 1.0 on servers without GENERIC_SCALE)
-        table.set("get_scale", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("get_scale"), LuaTableSupport.tableMethod(table, args -> {
             org.bukkit.attribute.AttributeInstance attr = resolveScaleAttribute(entity);
             return LuaValue.valueOf(attr != null ? attr.getValue() : 1.0);
         }));
 
         // set_scale(value) -> sets entity scale via the generic.scale attribute (no-op on <1.20.5)
-        table.set("set_scale", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("set_scale"), LuaTableSupport.tableMethod(table, args -> {
             org.bukkit.attribute.AttributeInstance attr = resolveScaleAttribute(entity);
             if (attr != null) attr.setBaseValue(args.checkdouble(1));
             return LuaValue.NIL;
         }));
 
         if (entity instanceof Player player) {
-            table.set("chat", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("chat"), LuaTableSupport.tableMethod(table, args -> {
                 player.chat(ChatColorConverter.convert(args.checkjstring(1)));
                 return LuaValue.NIL;
             }));
-            table.set("send_message", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("send_message"), LuaTableSupport.tableMethod(table, args -> {
                 player.sendMessage(ChatColorConverter.convert(args.checkjstring(1)));
                 return LuaValue.NIL;
             }));
 
-            table.set("get_held_item", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("get_held_item"), LuaTableSupport.tableMethod(table, args -> {
                 ItemStack item = player.getInventory().getItemInMainHand();
                 if (item.getType() == Material.AIR || item.getAmount() <= 0) return LuaValue.NIL;
                 LuaTable itemTable = new LuaTable();
@@ -112,7 +114,7 @@ public class LuaLivingEntityTable {
                 return itemTable;
             }));
 
-            table.set("consume_held_item", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("consume_held_item"), LuaTableSupport.tableMethod(table, args -> {
                 int amount = args.narg() >= 1 && !args.arg(1).isnil() ? args.checkint(1) : 1;
                 Bukkit.getScheduler().runTask(MagmaCore.getInstance().getRequestingPlugin(), () -> {
                     ItemStack item = player.getInventory().getItemInMainHand();
@@ -126,7 +128,7 @@ public class LuaLivingEntityTable {
                 return LuaValue.NIL;
             }));
 
-            table.set("has_item", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("has_item"), LuaTableSupport.tableMethod(table, args -> {
                 String materialName = args.checkjstring(1);
                 int amount = args.narg() >= 2 && !args.arg(2).isnil() ? args.checkint(2) : 1;
                 Material material = Material.matchMaterial(materialName);
@@ -134,10 +136,10 @@ public class LuaLivingEntityTable {
                 return LuaValue.valueOf(player.getInventory().contains(material, amount));
             }));
 
-            table.set("game_mode", player.getGameMode().name().toLowerCase());
+            table.set(memberName("game_mode"), LuaValue.valueOf(player.getGameMode().name().toLowerCase()));
 
             // get_target_entity(range) -> entity table or nil
-            table.set("get_target_entity", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("get_target_entity"), LuaTableSupport.tableMethod(table, args -> {
                 double range = args.optdouble(1, 50);
                 org.bukkit.Location eyeLoc = player.getEyeLocation();
                 RayTraceResult result = player.getWorld().rayTrace(
@@ -151,18 +153,18 @@ public class LuaLivingEntityTable {
             }));
 
             // get_eye_location() -> location table
-            table.set("get_eye_location", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("get_eye_location"), LuaTableSupport.tableMethod(table, args -> {
                 return LuaTableSupport.locationToTable(player.getEyeLocation());
             }));
 
             // get_look_direction() -> {x, y, z}
-            table.set("get_look_direction", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("get_look_direction"), LuaTableSupport.tableMethod(table, args -> {
                 return LuaTableSupport.vectorToTable(player.getEyeLocation().getDirection());
             }));
 
             // send_block_change(x, y, z, material, [ticks]) — sends a fake block to this player only
             // If ticks is provided, auto-resets to the real block after that duration.
-            table.set("send_block_change", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("send_block_change"), LuaTableSupport.tableMethod(table, args -> {
                 int x = args.checkint(1);
                 int y = args.checkint(2);
                 int z = args.checkint(3);
@@ -184,7 +186,7 @@ public class LuaLivingEntityTable {
             }));
 
             // reset_block(x, y, z) — resets a fake block back to the real block for this player
-            table.set("reset_block", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("reset_block"), LuaTableSupport.tableMethod(table, args -> {
                 int x = args.checkint(1);
                 int y = args.checkint(2);
                 int z = args.checkint(3);
@@ -197,7 +199,7 @@ public class LuaLivingEntityTable {
 
             // sleep(x, y, z) — makes the player enter a bed sleep animation at the given location
             // Places a real bed block, sleeps the player, and monitors until they stop sleeping to clean up
-            table.set("sleep", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("sleep"), LuaTableSupport.tableMethod(table, args -> {
                 double x = args.checkdouble(1);
                 double y = args.checkdouble(2);
                 double z = args.checkdouble(3);
@@ -238,7 +240,7 @@ public class LuaLivingEntityTable {
             }));
 
             // wake_up() — wakes the player up if they are sleeping
-            table.set("wake_up", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("wake_up"), LuaTableSupport.tableMethod(table, args -> {
                 Bukkit.getScheduler().runTask(MagmaCore.getInstance().getRequestingPlugin(), () -> {
                     if (player.isSleeping()) {
                         player.wakeup(true);

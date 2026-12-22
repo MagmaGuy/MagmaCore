@@ -4,6 +4,7 @@ import com.magmaguy.easyminecraftgoals.internal.PacketEntityTracker;
 import com.magmaguy.easyminecraftgoals.internal.PacketSeatImpl;
 import com.magmaguy.easyminecraftgoals.visuals.terrain.PacketTerrainImpactRenderer;
 import com.magmaguy.magmacore.rails.PacketSeats;
+import com.magmaguy.magmacore.util.ItemDataReader;
 import com.magmaguy.magmacore.visuals.terrain.TerrainImpactService;
 import lombok.Getter;
 import org.bukkit.Bukkit;
@@ -71,6 +72,7 @@ public class NMSManager {
             }
             NMSAdapter installed = adapter;
             PacketSeats.install((rider, vehicle, location) -> new PacketSeatImpl(installed, rider, vehicle, location));
+            ItemDataReader.install(installed::nativeItems, plugin.getLogger());
         } catch (ClassNotFoundException e) {
             plugin.getLogger().log(Level.SEVERE, "Class not found: {0}", e.getMessage());
         } catch (ReflectiveOperationException e) {

@@ -90,6 +90,11 @@ public class NMSAdapter extends com.magmaguy.easyminecraftgoals.NMSAdapter {
         return CraftBukkitBridge.asNMSCopy(item);
     }
 
+    @Override
+    public com.magmaguy.magmacore.util.ItemDataReader.NativeItems nativeItems() {
+        return new com.magmaguy.easyminecraftgoals.v1_21_R7_common.packets.NativeItemData();
+    }
+
 
     @Override
     public void damageWithoutCooldown(LivingEntity target, double amount, Entity source) {

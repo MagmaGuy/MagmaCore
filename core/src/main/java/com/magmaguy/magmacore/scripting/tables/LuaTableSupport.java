@@ -9,13 +9,35 @@ import org.luaj.vm2.lib.VarArgFunction;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 public final class LuaTableSupport {
     private static final LuaString X = LuaValue.valueOf("x"), Y = LuaValue.valueOf("y"), Z = LuaValue.valueOf("z"),
             YAW = LuaValue.valueOf("yaw"), PITCH = LuaValue.valueOf("pitch"), WORLD = LuaValue.valueOf("world");
 
+    // Encoded names of table members. Values never go in here, and the cap keeps it to about what our builders name.
+    private static final Map<String, LuaString> MEMBER_NAMES = new ConcurrentHashMap<>();
+    private static final int MAX_MEMBER_NAMES = 2048;
+
     private LuaTableSupport() {}
+
+    /**
+     * A member's name as Lua sees it, for builders that set the same members on every table they make:
+     * {@code table.set(memberName("health"), value)} is {@code table.set("health", value)} without encoding the name
+     * again, which took longer than setting the member. For names written in our code, not ones a script supplies.
+     */
+    public static LuaString memberName(String name) {
+        return memberName(MEMBER_NAMES, MAX_MEMBER_NAMES, name);
+    }
+
+    static LuaString memberName(Map<String, LuaString> names, int most, String name) {
+        LuaString known = names.get(name);
+        if (known != null) return known;
+        LuaString encoded = LuaValue.valueOf(name);
+        if (names.size() < most) names.put(name, encoded);
+        return encoded;
+    }
 
     /**
      * Registers a lazy field on {@code table}: {@code supplier} is invoked only when
@@ -61,7 +83,7 @@ public final class LuaTableSupport {
         }
 
         void put(String key, Supplier<LuaValue> supplier) {
-            suppliers.put(LuaValue.valueOf(key), supplier);
+            suppliers.put(memberName(key), supplier);
         }
 
         @Override

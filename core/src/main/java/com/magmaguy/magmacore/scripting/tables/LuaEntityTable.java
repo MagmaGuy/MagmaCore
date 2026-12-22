@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
 
+import static com.magmaguy.magmacore.scripting.tables.LuaTableSupport.memberName;
+
 public class LuaEntityTable {
 
     private static final List<BiConsumer<LuaTable, Entity>> enrichers = new CopyOnWriteArrayList<>();
@@ -71,25 +73,25 @@ public class LuaEntityTable {
         LuaTable table = new LuaTable();
         if (entity == null) return table;
 
-        table.set("uuid", entity.getUniqueId().toString());
-        table.set("entity_type", entity.getType().name().toLowerCase());
+        table.set(memberName("uuid"), LuaValue.valueOf(entity.getUniqueId().toString()));
+        table.set(memberName("entity_type"), LuaValue.valueOf(entity.getType().name().toLowerCase()));
         LuaTableSupport.lazyField(table, "is_on_ground", () -> LuaValue.valueOf(entity.isOnGround()));
         LuaTableSupport.lazyField(table, "is_flying", () -> LuaValue.valueOf(entity instanceof Player player && player.isFlying()));
-        table.set("set_velocity", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("set_velocity"), LuaTableSupport.tableMethod(table, args -> {
             double x = args.checkdouble(1), y = args.checkdouble(2), z = args.checkdouble(3);
             if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z))
                 throw new IllegalArgumentException("Velocity must be finite");
             entity.setVelocity(new org.bukkit.util.Vector(x, y, z));
             return LuaValue.NIL;
         }));
-        table.set("set_fall_distance", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("set_fall_distance"), LuaTableSupport.tableMethod(table, args -> {
             float distance = (float) args.checkdouble(1);
             if (!Float.isFinite(distance) || distance < 0) throw new IllegalArgumentException("Invalid fall distance");
             entity.setFallDistance(distance);
             return LuaValue.NIL;
         }));
         if (entity instanceof org.bukkit.entity.Projectile projectile) {
-            table.set("set_shooter", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("set_shooter"), LuaTableSupport.tableMethod(table, args -> {
                 var shooter = org.bukkit.Bukkit.getEntity(java.util.UUID.fromString(args.checkjstring(1)));
                 if (!(shooter instanceof org.bukkit.projectiles.ProjectileSource source)) return LuaValue.FALSE;
                 projectile.setShooter(source);
@@ -97,7 +99,7 @@ public class LuaEntityTable {
             }));
         }
         if (entity instanceof org.bukkit.entity.Fireball fireball) {
-            table.set("set_direction", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("set_direction"), LuaTableSupport.tableMethod(table, args -> {
                 var direction = new org.bukkit.util.Vector(args.checkdouble(1), args.checkdouble(2), args.checkdouble(3));
                 if (!Double.isFinite(direction.lengthSquared()) || direction.lengthSquared() == 0)
                     throw new IllegalArgumentException("Invalid fireball direction");
@@ -114,19 +116,19 @@ public class LuaEntityTable {
             // Actual accepted block center for an embedded action-owned arrow; nil otherwise.
             // This identifies the struck block, separate from the outside movement destination.
             LuaTableSupport.lazyField(table, "attachment_block", () -> arrowAttachment(arrow));
-            table.set("set_pickup", LuaTableSupport.tableMethod(table, args -> {
+            table.set(memberName("set_pickup"), LuaTableSupport.tableMethod(table, args -> {
                 arrow.setPickupStatus(org.bukkit.entity.AbstractArrow.PickupStatus.valueOf(args.checkjstring(1).toUpperCase(java.util.Locale.ROOT)));
                 return LuaValue.NIL;
             }));
         }
-        table.set("can_receive_hostile_effect", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("can_receive_hostile_effect"), LuaTableSupport.tableMethod(table, args -> {
             Entity actor = org.bukkit.Bukkit.getEntity(java.util.UUID.fromString(args.checkjstring(1)));
             return LuaValue.valueOf(actor instanceof Player player && isHostileEffectTarget(player, entity));
         }));
-        table.set("has_clear_movement_path", LuaTableSupport.tableMethod(table, args ->
+        table.set(memberName("has_clear_movement_path"), LuaTableSupport.tableMethod(table, args ->
                 LuaValue.valueOf(com.magmaguy.magmacore.util.EntityMovementPath.isClear(entity,
                         LuaTableSupport.tableToLocation(args.checktable(1), entity.getWorld())))));
-        table.set("movement_path_status", LuaTableSupport.tableMethod(table, args ->
+        table.set(memberName("movement_path_status"), LuaTableSupport.tableMethod(table, args ->
                 LuaValue.valueOf(com.magmaguy.magmacore.util.EntityMovementPath.inspect(entity,
                         LuaTableSupport.tableToLocation(args.checktable(1), entity.getWorld())).name().toLowerCase(java.util.Locale.ROOT))));
 
@@ -141,37 +143,37 @@ public class LuaEntityTable {
             return w != null ? LuaValue.valueOf(w.getName()) : LuaValue.NIL;
         });
 
-        table.set("teleport", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("teleport"), LuaTableSupport.tableMethod(table, args -> {
             LuaTable loc = args.arg1().checktable();
             entity.teleport(LuaTableSupport.tableToLocation(loc, entity.getWorld()));
             return LuaValue.NIL;
         }));
 
-        table.set("remove", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("remove"), LuaTableSupport.tableMethod(table, args -> {
             if (entity.isValid()) entity.remove();
             return LuaValue.NIL;
         }));
 
-        table.set("is_player", LuaValue.valueOf(entity instanceof Player));
-        table.set("is_hostile", LuaValue.valueOf(entity instanceof Monster));
-        table.set("is_passive", LuaValue.valueOf(entity instanceof Animals));
+        table.set(memberName("is_player"), LuaValue.valueOf(entity instanceof Player));
+        table.set(memberName("is_hostile"), LuaValue.valueOf(entity instanceof Monster));
+        table.set(memberName("is_passive"), LuaValue.valueOf(entity instanceof Animals));
 
-        table.set("set_silent", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("set_silent"), LuaTableSupport.tableMethod(table, args -> {
             entity.setSilent(args.checkboolean(1));
             return LuaValue.NIL;
         }));
 
-        table.set("set_invulnerable", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("set_invulnerable"), LuaTableSupport.tableMethod(table, args -> {
             entity.setInvulnerable(args.checkboolean(1));
             return LuaValue.NIL;
         }));
 
-        table.set("set_gravity", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("set_gravity"), LuaTableSupport.tableMethod(table, args -> {
             entity.setGravity(args.checkboolean(1));
             return LuaValue.NIL;
         }));
 
-        table.set("set_glowing", LuaTableSupport.tableMethod(table, args -> {
+        table.set(memberName("set_glowing"), LuaTableSupport.tableMethod(table, args -> {
             entity.setGlowing(args.checkboolean(1));
             return LuaValue.NIL;
         }));

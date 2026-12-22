@@ -39,6 +39,8 @@ import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
 
+import static com.magmaguy.magmacore.scripting.tables.LuaTableSupport.memberName;
+
 /**
  * Builds the Lua table exposed as {@code context.world} to Lua scripts.
  * Contains generic world operations using pure Bukkit API.
@@ -106,30 +108,30 @@ public final class LuaWorldTable {
     public static LuaTable build(World world) {
         LuaTable table = new LuaTable();
         if (world == null) return table;
-        table.set("get_entity", method(table, args -> {
+        table.set(memberName("get_entity"), method(table, args -> {
             Entity entity = Bukkit.getEntity(java.util.UUID.fromString(args.checkjstring(1)));
             if (entity == null || !entity.isValid() || !entity.getWorld().equals(world)) return LuaValue.NIL;
             return entity instanceof LivingEntity living ? LuaLivingEntityTable.build(living) : LuaEntityTable.build(entity);
         }));
-        table.set("block_is_passable", method(table, args -> {
+        table.set(memberName("block_is_passable"), method(table, args -> {
             int x = args.checkint(1), y = args.checkint(2), z = args.checkint(3);
             if (!world.isChunkLoaded(x >> 4, z >> 4) || y < world.getMinHeight() || y >= world.getMaxHeight()) return LuaValue.NIL;
             return LuaValue.valueOf(world.getBlockAt(x, y, z).isPassable());
         }));
-        table.set("location_is_protected", method(table, args -> LuaValue.valueOf(
+        table.set(memberName("location_is_protected"), method(table, args -> LuaValue.valueOf(
                 com.magmaguy.magmacore.location.LocationQueryRegistry.isInAnyProtectedRegion(
                         LuaTableSupport.tableToLocation(args.checktable(1), world)))));
-        table.set("spawn_dust", method(table, args -> {
+        table.set(memberName("spawn_dust"), method(table, args -> {
             Location at = LuaTableSupport.tableToLocation(args.checktable(1), world);
             if (!world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) return LuaValue.NIL;
             world.spawnParticle(Particle.DUST, at, args.checkint(2), .1, .1, .1, 1,
                     new Particle.DustOptions(Color.fromRGB(args.checkint(3), args.checkint(4), args.checkint(5)), 1));
             return LuaValue.NIL;
         }));
-        table.set("name", world.getName());
+        table.set(memberName("name"), LuaValue.valueOf(world.getName()));
 
         // get_block_at(x, y, z) -> block material name (or "air" if the chunk is unloaded)
-        table.set("get_block_at", method(table, args -> {
+        table.set(memberName("get_block_at"), method(table, args -> {
             int x = args.checkint(1);
             int y = args.checkint(2);
             int z = args.checkint(3);
@@ -139,7 +141,7 @@ public final class LuaWorldTable {
         }));
 
         // spawn_particle(particle, x, y, z, count, dx, dy, dz, speed)
-        table.set("spawn_particle", method(table, args -> {
+        table.set(memberName("spawn_particle"), method(table, args -> {
             ParticleNames.Resolved particle = ParticleNames.resolve(args.checkjstring(1));
             if (particle == null) return LuaValue.NIL;
             double x = args.checkdouble(2);
@@ -155,17 +157,17 @@ public final class LuaWorldTable {
         }));
 
         // get_time() -> world time in ticks
-        table.set("get_time", method(table, args ->
+        table.set(memberName("get_time"), method(table, args ->
                 LuaValue.valueOf(world.getTime())));
 
         // set_time(ticks)
-        table.set("set_time", method(table, args -> {
+        table.set(memberName("set_time"), method(table, args -> {
             world.setTime(args.checklong(1));
             return LuaValue.NIL;
         }));
 
         // play_sound(sound, x, y, z, volume, pitch)
-        table.set("play_sound", method(table, args -> {
+        table.set(memberName("play_sound"), method(table, args -> {
             double x = args.checkdouble(2);
             double y = args.checkdouble(3);
             double z = args.checkdouble(4);
@@ -176,7 +178,7 @@ public final class LuaWorldTable {
         }));
 
         // strike_lightning(x, y, z)
-        table.set("strike_lightning", method(table, args -> {
+        table.set(memberName("strike_lightning"), method(table, args -> {
             double x = args.checkdouble(1);
             double y = args.checkdouble(2);
             double z = args.checkdouble(3);
@@ -185,7 +187,7 @@ public final class LuaWorldTable {
         }));
 
         // get_nearby_entities(x, y, z, radius) -> array of entity tables
-        table.set("get_nearby_entities", method(table, args -> {
+        table.set(memberName("get_nearby_entities"), method(table, args -> {
             double x = args.checkdouble(1);
             double y = args.checkdouble(2);
             double z = args.checkdouble(3);
@@ -205,7 +207,7 @@ public final class LuaWorldTable {
         }));
 
         // spawn_entity(entity_type, x, y, z) -> entity table (vanilla entities only)
-        table.set("spawn_entity", method(table, args -> {
+        table.set(memberName("spawn_entity"), method(table, args -> {
             String entityTypeName = args.checkjstring(1).toUpperCase(Locale.ROOT);
             EntityType entityType;
             try {
@@ -224,7 +226,7 @@ public final class LuaWorldTable {
         }));
 
         // set_block_at(x, y, z, material) -> true/false
-        table.set("set_block_at", method(table, args -> {
+        table.set(memberName("set_block_at"), method(table, args -> {
             int x = args.checkint(1);
             int y = args.checkint(2);
             int z = args.checkint(3);
@@ -244,14 +246,14 @@ public final class LuaWorldTable {
         }));
 
         // get_highest_block_y(x, z) -> y coordinate of highest non-air block
-        table.set("get_highest_block_y", method(table, args -> {
+        table.set(memberName("get_highest_block_y"), method(table, args -> {
             int x = args.checkint(1);
             int z = args.checkint(2);
             return LuaValue.valueOf(world.getHighestBlockYAt(x, z));
         }));
 
         // get_nearby_players(x, y, z, radius) -> array of player tables
-        table.set("get_nearby_players", method(table, args -> {
+        table.set(memberName("get_nearby_players"), method(table, args -> {
             double x = args.checkdouble(1);
             double y = args.checkdouble(2);
             double z = args.checkdouble(3);
@@ -269,7 +271,7 @@ public final class LuaWorldTable {
         }));
 
         // raycast(from_x, from_y, from_z, dir_x, dir_y, dir_z, max_distance, fluid_mode?, blocks_only?, loaded_only?)
-        table.set("raycast", method(table, args -> {
+        table.set(memberName("raycast"), method(table, args -> {
             double fx = args.checkdouble(1);
             double fy = args.checkdouble(2);
             double fz = args.checkdouble(3);
@@ -342,7 +344,7 @@ public final class LuaWorldTable {
         }));
 
         // place_temporary_block(x, y, z, material, ticks, require_air?)
-        table.set("place_temporary_block", method(table, args -> {
+        table.set(memberName("place_temporary_block"), method(table, args -> {
             int x = args.checkint(1);
             int y = args.checkint(2);
             int z = args.checkint(3);
@@ -359,7 +361,7 @@ public final class LuaWorldTable {
         }));
 
         // drop_item(x, y, z, material, amount?) -> dropped item entity table or NIL
-        table.set("drop_item", method(table, args -> {
+        table.set(memberName("drop_item"), method(table, args -> {
             double x = args.checkdouble(1);
             double y = args.checkdouble(2);
             double z = args.checkdouble(3);
@@ -373,7 +375,7 @@ public final class LuaWorldTable {
         }));
 
         // spawn_firework(x, y, z, colors_table, type, power)
-        table.set("spawn_firework", method(table, args -> {
+        table.set(memberName("spawn_firework"), method(table, args -> {
             double x = args.checkdouble(1);
             double y = args.checkdouble(2);
             double z = args.checkdouble(3);
@@ -423,12 +425,12 @@ public final class LuaWorldTable {
         // ── Location-table overloads ("_at_location" shape) ──────────────────
         // Same operations as the coordinate methods above, taking a {x,y,z,world?}
         // location table. Both shapes are first-class (design decision: support both).
-        table.set("strike_lightning_at_location", method(table, args -> {
+        table.set(memberName("strike_lightning_at_location"), method(table, args -> {
             Location loc = locArg(args, world);
             if (loc != null && loc.getWorld() != null) loc.getWorld().strikeLightning(loc);
             return LuaValue.NIL;
         }));
-        table.set("play_sound_at_location", method(table, args -> {
+        table.set(memberName("play_sound_at_location"), method(table, args -> {
             Location loc = locArg(args, world);
             if (loc == null) return LuaValue.NIL;
             playSound(loc, args.checkjstring(2),
@@ -436,7 +438,7 @@ public final class LuaWorldTable {
                     (float) args.optdouble(4, 1.0));
             return LuaValue.NIL;
         }));
-        table.set("spawn_particle_at_location", method(table, args -> {
+        table.set(memberName("spawn_particle_at_location"), method(table, args -> {
             Location loc = locArg(args, world);
             if (loc == null) return LuaValue.NIL;
             ParticleNames.Resolved particle = ParticleNames.resolve(args.checkjstring(2));
@@ -447,7 +449,7 @@ public final class LuaWorldTable {
                     particle.data());
             return LuaValue.NIL;
         }));
-        table.set("get_block_at_location", method(table, args -> {
+        table.set(memberName("get_block_at_location"), method(table, args -> {
             Location loc = locArg(args, world);
             // Operate on the LOCATION's world (it may carry an explicit `world` field), not the
             // table-owner world — otherwise cross-world calls read/check the wrong world.
@@ -456,7 +458,7 @@ public final class LuaWorldTable {
                 return LuaValue.valueOf("air");
             return LuaValue.valueOf(loc.getBlock().getType().name().toLowerCase(Locale.ROOT));
         }));
-        table.set("set_block_at_location", method(table, args -> {
+        table.set(memberName("set_block_at_location"), method(table, args -> {
             Location loc = locArg(args, world);
             Material material = Material.matchMaterial(args.checkjstring(2));
             if (loc == null || loc.getWorld() == null || material == null) return LuaValue.FALSE;
@@ -466,7 +468,7 @@ public final class LuaWorldTable {
             });
             return LuaValue.TRUE;
         }));
-        table.set("place_temporary_block_at_location", method(table, args -> {
+        table.set(memberName("place_temporary_block_at_location"), method(table, args -> {
             Location loc = locArg(args, world);
             Material material = Material.matchMaterial(args.checkjstring(2));
             if (loc == null || loc.getWorld() == null || material == null) return LuaValue.FALSE;
@@ -474,20 +476,20 @@ public final class LuaWorldTable {
             TemporaryBlockManager.addTemporaryBlock(loc.getBlock(), args.optint(3, 0), material, args.optboolean(4, false));
             return LuaValue.TRUE;
         }));
-        table.set("get_highest_block_y_at_location", method(table, args -> {
+        table.set(memberName("get_highest_block_y_at_location"), method(table, args -> {
             Location loc = locArg(args, world);
             return loc == null || loc.getWorld() == null
                     ? LuaValue.NIL : LuaValue.valueOf(loc.getWorld().getHighestBlockYAt(loc));
         }));
 
         // terrain_impact_at_location(location [, options]) -> opaque removable handle
-        table.set("terrain_impact_at_location", method(table, args -> {
+        table.set(memberName("terrain_impact_at_location"), method(table, args -> {
             Location location = locArg(args, world);
             return terrainImpact(location, args.arg(2));
         }));
 
         // terrain_impact(x, y, z [, options]) -> opaque removable handle
-        table.set("terrain_impact", method(table, args -> {
+        table.set(memberName("terrain_impact"), method(table, args -> {
             if (args.narg() < 3) return LuaValue.NIL;
             try {
                 Location location = new Location(

@@ -3,6 +3,7 @@ package com.magmaguy.easyminecraftgoals;
 import com.magmaguy.magmacore.ai.MindActionSink;
 import com.magmaguy.magmacore.ai.MindFailureListener;
 import com.magmaguy.magmacore.ai.MindHost;
+import com.magmaguy.magmacore.util.ItemDataReader;
 import com.magmaguy.easyminecraftgoals.constants.OverridableWanderPriority;
 import com.magmaguy.easyminecraftgoals.customentity.BukkitCustomEntity;
 import com.magmaguy.easyminecraftgoals.customentity.BukkitCustomEntityImpl;
@@ -59,6 +60,11 @@ public abstract class NMSAdapter {
     /** A native copy of the item, for packets the adapter writes; callers outside the adapter keep it opaque. */
     public Object nativeItemCopy(ItemStack item) {
         throw new UnsupportedOperationException("Native item copies are unavailable on this adapter");
+    }
+
+    /** Reads item data without copying the item, or null when this adapter cannot. */
+    public ItemDataReader.NativeItems nativeItems() {
+        return null;
     }
 
     /**
