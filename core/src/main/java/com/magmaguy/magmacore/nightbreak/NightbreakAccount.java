@@ -110,10 +110,14 @@ public class NightbreakAccount {
             return null;
         }
 
-        loadTokenFromFile(configFile);
+        long previousMtime = lastFileMtime;
+        // Read the revision first. If another plugin writes during the read, the
+        // next access must retry instead of attributing the old token to a new file.
         lastFileMtime = configFile.lastModified();
-        if (!Objects.equals(previousToken, currentToken())) {
+        loadTokenFromFile(configFile);
+        if (previousMtime != lastFileMtime || !Objects.equals(previousToken, currentToken()))
             resetAuthFailureSuppression();
+        if (!Objects.equals(previousToken, currentToken())) {
             fireTokenChanged();
         }
         if (instance != null) {
@@ -148,8 +152,8 @@ public class NightbreakAccount {
         if (mtime != lastFileMtime) {
             loadTokenFromFile(f);
             lastFileMtime = mtime;
+            resetAuthFailureSuppression();
             if (!Objects.equals(previousToken, currentToken())) {
-                resetAuthFailureSuppression();
                 fireTokenChanged();
             }
         }
@@ -393,6 +397,17 @@ public class NightbreakAccount {
         return instance != null && instance.token != null && !instance.token.isEmpty();
     }
 
+    /** The shared file's monotonic revision, never the credential itself. */
+    static synchronized long tokenRevision() {
+        ensureFresh();
+        return instance == null ? -1 : lastFileMtime;
+    }
+
+    static synchronized long rejectedTokenRevision() {
+        long revision = tokenRevision();
+        return lastAuthFailureStatus == 401 ? revision : -1;
+    }
+
     // ==================== API METHODS ====================
 
     /**
@@ -581,7 +596,7 @@ public class NightbreakAccount {
 
         try {
             String url = baseUrl() + "/server/plugins/" + encodePathSegment(slug) + "/download";
-            return httpDownloadWithProgressResult(url, destinationFile, progressCallback, operationCurrent, token);
+            return httpDownloadWithProgressResult(url, destinationFile, progressCallback, operationCurrent, this);
         } catch (Exception e) {
             Logger.warn("Error downloading plugin update '" + slug + "': " + e.getMessage());
             return new PluginDownloadResult(false, 0, "DOWNLOAD_ERROR",
@@ -754,7 +769,7 @@ public class NightbreakAccount {
             errorResponse = readUtf8Bounded(errorStream, 64 * 1024);
         }
         if (logFailures) {
-            logHttpError(urlString, responseCode, errorResponse);
+            logHttpError(urlString, responseCode, errorResponse, null);
         }
         return new PublicResponse(responseCode, null);
     }
@@ -821,7 +836,7 @@ public class NightbreakAccount {
                     scanner.close();
                     errorResponse = sb.toString();
                 }
-                logHttpError(urlString, responseCode, errorResponse);
+                logHttpError(urlString, responseCode, errorResponse, withAuth ? this : null);
                 return null;
             }
         } catch (IOException e) {
@@ -830,14 +845,19 @@ public class NightbreakAccount {
         }
     }
 
-    private static void logHttpError(String urlString, int responseCode, String errorResponse) {
+    private static void logHttpError(String urlString, int responseCode, String errorResponse,
+                                     NightbreakAccount requestAccount) {
         // 401/403: token issue. Log the FIRST one with full body so the user
         // sees what went wrong; suppress everything that follows until the
         // token is replaced via registerToken() (which clears the flag).
-        if (responseCode == 401 || responseCode == 403) {
-            lastAuthFailureStatus = responseCode;
-            if (suppressAuthFailureLogs) return;
-            suppressAuthFailureLogs = true;
+        if (requestAccount != null && (responseCode == 401 || responseCode == 403)) {
+            synchronized (NightbreakAccount.class) {
+                // A late response for the previous login must never reject its replacement.
+                if (instance != requestAccount) return;
+                lastAuthFailureStatus = responseCode;
+                if (suppressAuthFailureLogs) return;
+                suppressAuthFailureLogs = true;
+            }
             String body = errorResponse != null ? errorResponse : "(no body)";
             Logger.warn("The account token was rejected (" + responseCode + ") for " + urlString
                     + ": " + body
@@ -981,7 +1001,8 @@ public class NightbreakAccount {
     private static PluginDownloadResult httpDownloadWithProgressResult(String urlString, File destinationFile,
                                                                 DownloadProgressCallback callback,
                                                                 java.util.function.BooleanSupplier operationCurrent,
-                                                                String token) {
+                                                                NightbreakAccount account) {
+        String token = account == null ? null : account.token;
         try {
             if (!operationCurrent.getAsBoolean()) throw new IOException("Plugin download cancelled.");
             URL url = new URL(urlString);
@@ -1055,7 +1076,7 @@ public class NightbreakAccount {
 
             String errorResponse = readErrorResponse(connection);
             if (responseCode == 401 && token != null) {
-                logHttpError(urlString, responseCode, errorResponse);
+                logHttpError(urlString, responseCode, errorResponse, account);
             } else if (responseCode >= 500) {
                 Logger.warn("Nightbreak plugin update download failed (" + responseCode + ") for " + urlString
                         + (errorResponse == null ? "" : ": " + errorResponse));

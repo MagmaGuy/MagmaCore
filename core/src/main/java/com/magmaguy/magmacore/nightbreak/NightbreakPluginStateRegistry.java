@@ -28,6 +28,10 @@ public final class NightbreakPluginStateRegistry {
         return pendingReloadSenders.remove(plugin.getName());
     }
 
+    static boolean hasPendingReload(JavaPlugin plugin) {
+        return pendingReloadSenders.containsKey(plugin.getName());
+    }
+
     public static void clearPendingReloadSender(JavaPlugin plugin) {
         if (plugin == null) return;
         pendingReloadSenders.remove(plugin.getName());

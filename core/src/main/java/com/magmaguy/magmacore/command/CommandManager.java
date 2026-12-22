@@ -1,11 +1,14 @@
 package com.magmaguy.magmacore.command;
 
 import com.magmaguy.magmacore.command.arguments.ICommandArgument;
+import com.magmaguy.magmacore.initialization.PluginInitializationManager;
+import com.magmaguy.magmacore.initialization.PluginInitializationState;
 import com.magmaguy.magmacore.util.Logger;
 import lombok.Getter;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -47,6 +50,13 @@ public class CommandManager implements CommandExecutor, TabCompleter {
 
     @Override
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
+        // The previous executor remains bound until async reload registers its replacement.
+        if (commands.isEmpty() && cmd instanceof PluginCommand pluginCommand
+                && PluginInitializationManager.getState(pluginCommand.getPlugin().getName())
+                == PluginInitializationState.INITIALIZING) {
+            Logger.sendMessage(sender, "&eStill loading. Try /" + label + " again when initialization finishes.");
+            return true;
+        }
         // If no args, either run a no-args command if it exists, or list valid commands
         if (args.length == 0) {
             for (AdvancedCommand command : commands) {

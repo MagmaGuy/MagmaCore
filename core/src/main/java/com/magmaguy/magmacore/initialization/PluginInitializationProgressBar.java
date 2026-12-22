@@ -47,7 +47,7 @@ public class PluginInitializationProgressBar {
     }
 
     private static void install(ProgressBarData replacement, boolean force) {
-        if (com.magmaguy.magmacore.nightbreak.NightbreakSetup.participating()) return;
+        if (com.magmaguy.magmacore.nightbreak.NightbreakSetup.coordinatingStartup(replacement.plugin)) return;
         String pluginName = replacement.plugin.getName();
         ProgressBarData previous;
         while (true) {

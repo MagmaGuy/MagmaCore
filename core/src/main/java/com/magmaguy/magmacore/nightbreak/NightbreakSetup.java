@@ -183,6 +183,13 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         return local != null;
     }
 
+    /** Keep startup quiet. A live import retains the existing spec, while a
+     * full reload registers its requester before starting the new instance. */
+    public static boolean coordinatingStartup(JavaPlugin plugin) {
+        return local != null && local.plugin == plugin && local.spec == null
+                && !NightbreakPluginStateRegistry.hasPendingReload(plugin);
+    }
+
     public static void contribute(BooleanSupplier done, Consumer<String> finish) {
         local.done = done;
         local.finish = finish;
@@ -405,6 +412,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         if (local != this || !ready()) return null;
         return switch (request.getFirst()) {
             case "protocol" -> PROTOCOL;
+            case "rejectedTokenRevision" -> NightbreakAccount.rejectedTokenRevision();
             case "publishes" -> spec.hasContentPackages();
             case "packTiers" -> wizard.releases.tiers();
             case "catalogChanged" -> {

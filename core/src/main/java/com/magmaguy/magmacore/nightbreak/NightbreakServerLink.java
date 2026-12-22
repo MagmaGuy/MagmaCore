@@ -102,8 +102,13 @@ public final class NightbreakServerLink {
      * (401). A 403 means the token still works but is refused for this network
      * or for one package, so it is not a reason to replace it unasked.
      */
-    private static boolean savedTokenIsDead() {
-        return NightbreakAccount.hasAuthFailure() && NightbreakAccount.getLastAuthFailureStatus() == 401;
+    static boolean savedTokenIsDead() {
+        long revision = NightbreakAccount.tokenRevision();
+        if (NightbreakAccount.hasAuthFailure()) return NightbreakAccount.getLastAuthFailureStatus() == 401;
+        // The plugin that owns /nightbreaklogin need not be the one that checked
+        // DLC access. Only accept a 401 for this revision of the shared file.
+        return revision > 0 && NightbreakSetup.peers().stream()
+                .anyMatch(peer -> Long.valueOf(revision).equals(peer.call(null, "rejectedTokenRevision")));
     }
 
     private static void applyToken(JavaPlugin plugin, CommandSender requester, String token, String accountName) {
@@ -343,10 +348,14 @@ public final class NightbreakServerLink {
                 }
                 String account = accountName == null ? "a Nightbreak account" : "the Nightbreak account &f" + accountName + "&e";
                 report(playerId,
-                        "&eThe link was approved by " + account + ". This server is already connected with a working token,"
-                                + " so it keeps that one until you run &a/nightbreaklogin confirm&e (within 5 minutes).",
+                        "&eThe link was approved by " + account + ". To replace this server's saved login,"
+                                + " run &a/nightbreaklogin confirm&e within 5 minutes.",
                         "A Nightbreak link was approved by " + (accountName == null ? "an account" : accountName)
                                 + ". Run /nightbreaklogin confirm within 5 minutes to switch this server to it.");
+                if (requester instanceof Player player) {
+                    player.spigot().sendMessage(SpigotMessage.commandHoverMessage("&a[Confirm account switch]",
+                            "&7Only confirm if you recognise the account above.", "/nightbreaklogin confirm"));
+                }
                 return;
             }
             applyToken(plugin, requester, token, accountName);

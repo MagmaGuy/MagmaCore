@@ -2,14 +2,19 @@ package com.magmaguy.magmacore.nightbreak;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.bukkit.Bukkit;
 import org.bukkit.Server;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.plugin.java.JavaPluginLoader;
+import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.IOException;
@@ -20,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -36,6 +42,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 class NightbreakPluginUpdaterHttpIntegrationTest {
     private static final String TOKEN = "fixture-token";
@@ -134,6 +146,85 @@ class NightbreakPluginUpdaterHttpIntegrationTest {
                 {"slug":"example","hasAccess":true}
                 """);
         assertTrue(account.checkAccess("example").hasAccess);
+    }
+
+    @Test
+    void onlyAuthenticatedFailuresForCurrentLoginCanMarkItRejected() throws Exception {
+        httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        httpServer.createContext("/server/", exchange ->
+                writeResponse(exchange, 401, "application/json", "{}".getBytes(StandardCharsets.UTF_8)));
+        startAndScopeFixture();
+        try (var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(Logger.getLogger("test"));
+            assertNull(NightbreakAccount.getPublicPluginVersion("example"));
+            assertFalse(NightbreakAccount.hasAuthFailure(), "a public URL did not send the token");
+            var old = NightbreakAccount.getInstance();
+            assertNull(old.checkAccess("example"));
+            assertEquals(NightbreakAccount.tokenRevision(), NightbreakAccount.rejectedTokenRevision());
+            assertTrue(NightbreakServerLink.savedTokenIsDead());
+            NightbreakAccount.registerToken(plugin, "new-login");
+            assertNull(old.checkAccess("example"));
+            assertFalse(NightbreakAccount.hasAuthFailure(), "a stale response cannot reject the new login");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"valid", "forbidden", "stale", "rejected"})
+    void browserApprovalUsesOnlyTheCurrentSharedLoginRejection(String scenario) throws Exception {
+        httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        httpServer.createContext("/server/link/start", exchange -> writeResponse(exchange, 200, "application/json",
+                ("""
+                {"code":"TEST","pollSecret":"fixture","linkUrl":"%s/server/link/TEST"}
+                """.formatted(NightbreakAccount.baseUrl())).getBytes(StandardCharsets.UTF_8)));
+        httpServer.createContext("/server/link/poll", exchange -> writeResponse(exchange, 200, "application/json",
+                """
+                {"status":"approved","token":"approved-login","accountName":"Owner"}
+                """.getBytes(StandardCharsets.UTF_8)));
+        httpServer.createContext("/server/dlc/example/access", exchange -> writeResponse(exchange,
+                scenario.equals("forbidden") ? 403 : 401, "application/json", "{}".getBytes(StandardCharsets.UTF_8)));
+        startAndScopeFixture();
+        try (var bukkit = mockStatic(Bukkit.class);
+             var setup = mockStatic(NightbreakSetup.class);
+             var catalog = mockStatic(NightbreakCatalogMenu.class)) {
+            bukkit.when(Bukkit::getLogger).thenReturn(Logger.getLogger("test"));
+            bukkit.when(Bukkit::getBukkitVersion).thenReturn("26.4");
+            var console = mock(ConsoleCommandSender.class);
+            bukkit.when(Bukkit::getConsoleSender).thenReturn(console);
+            var scheduler = mock(BukkitScheduler.class);
+            bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
+            var owner = mock(JavaPlugin.class);
+            when(owner.getDescription()).thenReturn(plugin.getDescription());
+            when(owner.getName()).thenReturn("BetterFood");
+            when(owner.getDataFolder()).thenReturn(plugin.getDataFolder());
+            when(owner.isEnabled()).thenReturn(true);
+            when(scheduler.runTaskAsynchronously(eq(owner), any(Runnable.class)))
+                    .thenAnswer(call -> { call.<Runnable>getArgument(1).run(); return null; });
+            when(scheduler.runTask(eq(owner), any(Runnable.class)))
+                    .thenAnswer(call -> { call.<Runnable>getArgument(1).run(); return null; });
+            var poll = new AtomicReference<Runnable>();
+            when(scheduler.runTaskLaterAsynchronously(eq(owner), any(Runnable.class), anyLong()))
+                    .thenAnswer(call -> { poll.set(call.getArgument(1)); return null; });
+
+            if (!scenario.equals("valid")) assertNull(NightbreakAccount.getInstance().checkAccess("example"));
+            long rejected = NightbreakAccount.rejectedTokenRevision();
+            // FMM saw the HTTP result. The command owner's shaded copy did not.
+            NightbreakAccount.resetAuthFailureSuppression();
+            var peer = new NightbreakSetup.Peer("freeminecraftmodels", (player, args) -> {
+                assertEquals(List.of("rejectedTokenRevision"), args);
+                return rejected;
+            });
+            setup.when(NightbreakSetup::peers).thenReturn(List.of(peer));
+            NightbreakServerLink.start(owner, console);
+            if (scenario.equals("stale")) NightbreakAccount.registerToken(owner, "changed-while-linking");
+            poll.get().run();
+            if (!scenario.equals("rejected")) {
+                assertEquals(scenario.equals("stale") ? "changed-while-linking" : TOKEN,
+                        NightbreakAccount.getInstance().getToken());
+                NightbreakServerLink.confirm(owner, console);
+            }
+            assertEquals("approved-login", NightbreakAccount.getInstance().getToken());
+            assertFalse(NightbreakAccount.hasAuthFailure());
+        }
     }
 
     @Test

@@ -1,10 +1,13 @@
 package com.magmaguy.magmacore.initialization;
 
 import com.magmaguy.magmacore.MagmaCore;
+import com.magmaguy.magmacore.command.CommandManager;
 import org.bukkit.Bukkit;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
@@ -36,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
@@ -45,6 +49,28 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PluginInitializationManagerTest {
+    @Test
+    void clearedCommandsExplainTheReloadUntilRegistrationFinishes() {
+        try (Harness harness = new Harness(false);
+             var messages = mockStatic(com.magmaguy.magmacore.util.Logger.class)) {
+            var root = mock(PluginCommand.class);
+            when(root.getPlugin()).thenReturn(harness.plugin);
+            when(harness.plugin.getCommand("fmm")).thenReturn(root);
+            var sender = mock(CommandSender.class);
+            var manager = new CommandManager(harness.plugin, "fmm");
+            try {
+                harness.runBasic(() -> {}, () -> {});
+                assertTrue(manager.onCommand(sender, root, "fmm", new String[]{"reload"}));
+                messages.verify(() -> com.magmaguy.magmacore.util.Logger.sendMessage(eq(sender), contains("Still loading")));
+                harness.asyncTasks.remove().run();
+                assertFalse(manager.onCommand(sender, root, "fmm", new String[]{"unknown"}));
+                messages.verify(() -> com.magmaguy.magmacore.util.Logger.sendMessage(sender, "Unknown command!"));
+            } finally {
+                CommandManager.getCommandManagers().remove(manager);
+            }
+        }
+    }
+
     @Test
     void successfulAttemptPublishesOnlyAfterEveryCallback() {
         try (Harness harness = new Harness(true)) {
