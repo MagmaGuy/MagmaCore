@@ -16,7 +16,8 @@ import java.util.function.Predicate;
 
 /**
  * Marks temporary match worlds with their owning plugin so a crash cannot strand them: the
- * next startup deletes unloaded marked folders that belong to the same plugin.
+ * next startup deletes unloaded marked folders that belong to the same plugin. A copy that an
+ * administrator keeps under another name still carries the marker, so the names must match too.
  */
 final class LeftoverWorlds {
     static final String MARKER_FILE = ".magmacore-match-world";
@@ -66,7 +67,8 @@ final class LeftoverWorlds {
             if (!Files.isRegularFile(marker)) continue;
             try {
                 List<String> lines = Files.readAllLines(marker, StandardCharsets.UTF_8);
-                if (lines.size() >= 2 && MARKER_VERSION.equals(lines.get(0)) && pluginName.equals(lines.get(1))) {
+                if (lines.size() >= 3 && MARKER_VERSION.equals(lines.get(0)) && pluginName.equals(lines.get(1))
+                        && name.equalsIgnoreCase(lines.get(2))) {
                     Logger.info("Deleting leftover match world " + name);
                     delete.accept(name);
                 }

@@ -30,6 +30,18 @@ class LeftoverWorldsTest extends MatchTestSupport {
         assertEquals(List.of("mine"), deleted);
     }
 
+    @Test
+    void aCopyKeptUnderAnotherNameIsNotDeleted() throws IOException {
+        LeftoverWorlds.writeMarker(Files.createDirectories(container.resolve("my_mines_map")), "MatchTest", "Mines_1");
+        // Paper 26.1 and newer store a world under its lowercase name.
+        LeftoverWorlds.writeMarker(Files.createDirectories(container.resolve("mines_2")), "MatchTest", "Mines_2");
+
+        List<String> deleted = new ArrayList<>();
+        LeftoverWorlds.sweep("MatchTest", List.of("my_mines_map", "mines_2"), container::resolve, name -> false, deleted::add);
+
+        assertEquals(List.of("mines_2"), deleted);
+    }
+
     // A world that crashed before its first save has no Paper metadata, which is how the modern layout is recognised.
     @Test
     void theMarkedFolderIsFoundInEitherLayout() throws IOException {
