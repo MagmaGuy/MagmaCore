@@ -1,5 +1,7 @@
 package com.magmaguy.magmacore.nightbreak;
 
+import com.magmaguy.magmacore.util.Logger;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -12,6 +14,9 @@ import java.util.Locale;
 import java.util.Set;
 
 public final class NightbreakFileUtils {
+    /** Beside the content folders, so no plugin loads what is kept in it. */
+    private static final String REPLACED_FOLDER = "replaced_content";
+
     private NightbreakFileUtils() {
     }
 
@@ -43,19 +48,21 @@ public final class NightbreakFileUtils {
         return new ArrayList<>(matches);
     }
 
+    /** Moves each entry into the target folder. A different one already there is kept in {@code replaced_content}. */
     public static void moveEntriesFlat(List<File> sources, File targetRoot) {
         if (sources == null || sources.isEmpty()) return;
         if (!targetRoot.exists()) targetRoot.mkdirs();
         for (File source : sources) {
             File target = new File(targetRoot, source.getName());
             try {
-                Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                moveKeepingReplaced(source.toPath(), target.toPath(), targetRoot.toPath());
             } catch (IOException e) {
                 throw new RuntimeException("Failed to move content from " + source + " to " + target, e);
             }
         }
     }
 
+    /** As {@link #moveEntriesFlat}, keeping each entry's folders below the source root. */
     public static void moveEntriesPreservingRelativePaths(List<File> sources, File sourceRoot, File targetRoot) {
         if (sources == null || sources.isEmpty()) return;
         for (File source : sources) {
@@ -63,12 +70,33 @@ public final class NightbreakFileUtils {
             File target = targetRoot.toPath().resolve(relativePath).toFile();
             try {
                 Files.createDirectories(target.toPath().getParent());
-                Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                moveKeepingReplaced(source.toPath(), target.toPath(), targetRoot.toPath());
                 pruneEmptyDirectories(source.getParentFile(), sourceRoot);
             } catch (IOException e) {
                 throw new RuntimeException("Failed to move content from " + source + " to " + target, e);
             }
         }
+    }
+
+    /** An administrator may have edited either copy, so what the move would replace is set aside unless it is the same file. */
+    private static void moveKeepingReplaced(Path source, Path target, Path targetRoot) throws IOException {
+        if (!Files.exists(target) || Files.isRegularFile(source) && Files.isRegularFile(target)
+                && Files.mismatch(source, target) == -1) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+            return;
+        }
+        Path root = targetRoot.toAbsolutePath().normalize();
+        Path kept = root.resolveSibling(REPLACED_FOLDER).resolve(String.valueOf(System.currentTimeMillis()))
+                .resolve(root.getFileName()).resolve(root.relativize(target.toAbsolutePath().normalize()));
+        Files.createDirectories(kept.getParent());
+        Files.move(target, kept);
+        try {
+            Files.move(source, target);
+        } catch (IOException failure) {
+            Files.move(kept, target);
+            throw failure;
+        }
+        Logger.info("Replaced " + target + ". The previous version is now " + kept + ".");
     }
 
     private static void collectRecursiveFiles(File currentFolder, List<String> filePrefixes, Set<File> matches) {
