@@ -87,6 +87,21 @@ class ConfigurationImporterBbmodelTest {
     }
 
     @Test
+    void aSecondModelWithTheSameNameDoesNotReplaceTheKeptSource() throws IOException {
+        String second = MODEL.replace("texture.png", "other.png");
+        Files.writeString(imports.resolve("chair.bbmodel"), MODEL);
+        runImporter();
+        Files.writeString(imports.resolve("chair.bbmodel"), second);
+        runImporter();
+        Files.writeString(imports.resolve("chair.bbmodel"), second);
+        runImporter();
+
+        assertEquals(List.of("chair.bbmodel", "chair_2.bbmodel"), names(imports.resolve("imported")));
+        assertEquals(MODEL, Files.readString(imports.resolve("imported/chair.bbmodel")));
+        assertEquals(second, Files.readString(imports.resolve("imported/chair_2.bbmodel")));
+    }
+
+    @Test
     void modelsGoToTheFolderFreeMinecraftModelsReads() throws IOException {
         Files.createDirectories(fmm.resolve("models"));
         // A second folder on a case-sensitive file system, the same one elsewhere.

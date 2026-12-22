@@ -1356,9 +1356,13 @@ public class ConfigurationImporter {
         // The converted model drops what only Blockbench needs, so the source is kept. Left where it was, it would be
         // converted again on every start and count as an import that is still waiting.
         Path source = bbmodelFile.toPath();
-        Path kept = source.resolveSibling(IMPORTED_MODELS_FOLDER).resolve(source.getFileName());
+        Path folder = source.resolveSibling(IMPORTED_MODELS_FOLDER);
+        Path kept = folder.resolve(source.getFileName());
         try {
-            Files.createDirectories(kept.getParent());
+            Files.createDirectories(folder);
+            // Another model may have been imported under this name.
+            for (int copy = 2; Files.exists(kept) && Files.mismatch(source, kept) != -1; copy++)
+                kept = folder.resolve(bbmodelFile.getName().replace(".bbmodel", "_" + copy + ".bbmodel"));
             Files.move(source, kept, StandardCopyOption.REPLACE_EXISTING);
             Logger.info("Imported " + source.getFileName() + ". Its source is now " + kept + ".");
         } catch (IOException exception) {
