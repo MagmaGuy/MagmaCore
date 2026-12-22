@@ -40,7 +40,7 @@ final class FirstInstall {
             var missing = new HashSet<>(candidates);
             for (File folder : List.of(plugins, updates)) {
                 if (folder.equals(updates) && Files.notExists(folder.toPath())) continue;
-                File[] files = folder.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).matches(".*\\.jar(?:\\.disabled)?"));
+                File[] files = jars(folder);
                 if (files == null) return Set.of();
                 for (File file : files) {
                     if (missing.isEmpty()) return Set.of();
@@ -54,6 +54,20 @@ final class FirstInstall {
                 }
             }
             return missing;
+        }
+
+        /** Worker thread only. The file name of the first jar {@link #missing} could not read, or null. */
+        String unreadable() {
+            for (File folder : List.of(plugins, updates)) {
+                File[] files = jars(folder);
+                if (files == null) continue;
+                for (File file : files) if (descriptor(file) == null) return file.getName();
+            }
+            return null;
+        }
+
+        private static File[] jars(File folder) {
+            return folder.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).matches(".*\\.jar(?:\\.disabled)?"));
         }
     }
 
@@ -113,8 +127,12 @@ final class FirstInstall {
                 File temp = new File(folders.plugins, "." + UUID.randomUUID() + ".download");
                 try {
                     var version = NightbreakAccount.getPublicPluginVersion(slug, false);
-                    if (!folders.missing(Set.of(slug)).contains(slug))
-                        throw new InstallFailure("Check for existing or unreadable plugin files.");
+                    if (!folders.missing(Set.of(slug)).contains(slug)) {
+                        String unreadable = folders.unreadable();
+                        throw new InstallFailure(unreadable == null
+                                ? "Check the plugin folder for an existing copy."
+                                : unreadable + " in the plugin folder can't be read. Replace or remove it, then try again.");
+                    }
                     if (version == null) throw new InstallFailure("Couldn't retrieve the public release information.");
                     if (version.version == null || version.version.isBlank()
                             || version.checksum == null || !version.checksum.matches("(?i)[0-9a-f]{64}"))

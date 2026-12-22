@@ -1,5 +1,6 @@
 package com.magmaguy.magmacore.nightbreak;
 
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -10,9 +11,11 @@ import java.util.function.Consumer;
 
 /** Read the shared file at the start of each transaction so a new presenter sees the last choices. */
 final class SetupState {
+    private final JavaPlugin owner;
     private final Path file;
 
     SetupState(JavaPlugin owner) {
+        this.owner = owner;
         file = owner.getDataFolder().toPath().getParent().resolve("MagmaCore/setup.yml");
     }
 
@@ -36,9 +39,24 @@ final class SetupState {
         try {
             state.load(file.toFile());
             return state;
-        } catch (Exception failure) {
-            throw new IllegalStateException("Cannot read Nightbreak setup state", failure);
+        } catch (InvalidConfigurationException broken) {
+            setAside(broken);
+            return new YamlConfiguration();
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot read Nightbreak setup state from " + file, failure);
         }
+    }
+
+    /** Keeps a file with a YAML error beside the new one, so it can be repaired and nothing is saved over it. */
+    private void setAside(InvalidConfigurationException broken) {
+        Path kept = file.resolveSibling(file.getFileName() + ".broken");
+        try {
+            Files.move(file, kept, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException failure) {
+            throw new IllegalStateException(file + " is not valid YAML and could not be moved aside", failure);
+        }
+        owner.getLogger().warning(file + " is not valid YAML, so Nightbreak setup starts with its default choices. The old file is now "
+                + kept.getFileName() + ". To restore it, fix it and rename it back. " + broken.getMessage());
     }
 
     void update(Consumer<YamlConfiguration> edit) {

@@ -339,8 +339,9 @@ public final class NightbreakChangelogManager implements Listener {
         var manager = active;
         if (manager == null || manager.closed || manager.registeredCommand == null
                 || !manager.isAdmin(player) || manager.isPermanentlyDisabled(player)) return null;
-        if ((!manager.bootstrapCurrentRelease && !manager.pendingPluginFor(player).isEmpty())
-                || manager.pendingContentFor(player).keySet().stream().anyMatch(c -> !c.bootstrapCurrentRelease))
+        if ((!sameVersion(manager.trackingFloorVersion, manager.currentVersion) && !manager.pendingPluginFor(player).isEmpty())
+                || manager.pendingContentFor(player).keySet().stream()
+                .anyMatch(c -> !sameVersion(c.floorVersion, c.currentVersion)))
             return manager.commandLabel + " " + manager.pendingDigest(player);
         return null;
     }

@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.logging.Logger;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -105,5 +106,16 @@ class NightbreakPluginUpdaterConfigTest {
                 "existing keys must be preserved when the default is added, got:\n" + onDisk);
         assertFalse(NightbreakPluginUpdater.isAutoDownloadPluginUpdatesEnabled(plugin),
                 "the written default must be false");
+    }
+
+    @Test
+    void aMalformedFileIsLeftForItsOwnerToFix() throws Exception {
+        String malformed = "userSetting: [unclosed\nother: kept\n";
+        Files.writeString(configFile.toPath(), malformed);
+
+        NightbreakPluginUpdater.ensureAutoDownloadConfigDefault(plugin);
+
+        assertEquals(malformed, Files.readString(configFile.toPath()),
+                "Bukkit loads a malformed file as an empty one, which must not be saved over it");
     }
 }

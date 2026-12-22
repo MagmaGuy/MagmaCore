@@ -4,6 +4,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
 
@@ -17,6 +18,7 @@ class SetupStateTest {
     private static SetupState presenter(Path root, String pluginName) {
         var plugin = mock(JavaPlugin.class);
         when(plugin.getDataFolder()).thenReturn(root.resolve(pluginName).toFile());
+        when(plugin.getLogger()).thenReturn(java.util.logging.Logger.getLogger("SetupStateTest"));
         return new SetupState(plugin);
     }
 
@@ -49,5 +51,27 @@ class SetupStateTest {
         assertFalse(SetupState.snoozed(saved, second, 100));
         assertEquals("english", saved.getString("language"));
         assertTrue(saved.getBoolean("muteChangelogs." + first));
+    }
+
+    @Test void aBrokenFileIsSetAsideInsteadOfFailingEveryReader(@TempDir Path root) throws java.io.IOException {
+        var folder = Files.createDirectories(root.resolve("MagmaCore"));
+        String broken = "language: english\nmuteChangelogs: [unclosed\n";
+        Files.writeString(folder.resolve("setup.yml"), broken);
+        var store = presenter(root, "EliteMobs");
+
+        assertTrue(store.read().getKeys(false).isEmpty());
+        assertEquals(broken, Files.readString(folder.resolve("setup.yml.broken")), "the admins' choices can still be repaired");
+        store.snooze(first, 200);
+        assertTrue(SetupState.snoozed(presenter(root, "BetterStructures").read(), first, 100));
+        assertEquals(broken, Files.readString(folder.resolve("setup.yml.broken")));
+    }
+
+    @Test void anUnreadableFileIsNamedAndNeverReplaced(@TempDir Path root) throws java.io.IOException {
+        // A directory in its place fails to open, as a locked file would.
+        Files.createDirectories(root.resolve("MagmaCore/setup.yml"));
+        var store = presenter(root, "EliteMobs");
+        var failure = assertThrows(IllegalStateException.class, () -> store.snooze(first, 200));
+        assertTrue(failure.getMessage().contains("setup.yml"), failure.getMessage());
+        assertTrue(Files.isDirectory(root.resolve("MagmaCore/setup.yml")));
     }
 }

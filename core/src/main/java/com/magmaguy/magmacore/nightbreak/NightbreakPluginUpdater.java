@@ -268,6 +268,17 @@ public final class NightbreakPluginUpdater {
         // same plugin instance — saving that cached snapshot here would clobber any config.yml
         // edits made since boot. Re-read from disk, and only write when a shared key or its
         // comment is missing or outdated.
+        File configFile = new File(plugin.getDataFolder(), "config.yml");
+        if (configFile.isFile()) {
+            try {
+                // reloadConfig returns an empty model on a YAML error; saving that would erase the file.
+                new YamlConfiguration().load(configFile);
+            } catch (InvalidConfigurationException | IOException exception) {
+                plugin.getLogger().warning("Could not read " + configFile + ", so it was left as it is; fix the file first: "
+                        + exception.getMessage());
+                return;
+            }
+        }
         plugin.reloadConfig();
         FileConfiguration config = plugin.getConfig();
         if (!writeSharedKeys(config, NightbreakPluginHotSwap.offersRestartFreeUpdates(plugin))) return;

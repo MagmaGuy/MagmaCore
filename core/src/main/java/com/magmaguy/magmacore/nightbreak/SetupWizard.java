@@ -185,7 +185,7 @@ final class SetupWizard implements Listener {
             return;
         }
         if (!List.of("", "setup", "content", "updates", "new", "changelogs", "settings", "attention", "notifications", "explore").contains(verb)) {
-            player.sendMessage("§7/nightbreak [setup|updates|new|changelogs|plugins|settings|attention|explore]");
+            player.sendMessage("§7/nightbreak [setup|later|content|updates|new|changelogs|plugins|settings|notifications|attention|explore]");
             return;
         }
         if (writing != null && System.currentTimeMillis() < busyUntil) {
