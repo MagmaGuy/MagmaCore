@@ -17,7 +17,7 @@ links the individual plugin APIs.
 retired-key rules and the shared initialization/import behavior.
 
 Coordinate: `com.magmaguy:MagmaCore:2.2.0-SNAPSHOT`, available from
-[MagmaGuy's snapshots repository](https://repo.magmaguy.com/#/snapshots).
+[MagmaGuy's releases repository](https://repo.magmaguy.com/#/releases).
 Consumers include the library in their shaded output.
 
 ## Source structure
