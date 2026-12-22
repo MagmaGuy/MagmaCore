@@ -14,6 +14,11 @@ public interface MindActuator {
      */
     double MAX_FLIGHT_SPEED = 4.0D;
 
+    /**
+     * Plans a path to the destination and follows it at speedModifier times the body's movement speed. As in the other
+     * movement methods, a speed of 0 makes the body stand still and returns false. Requires the MOVE lease; false when
+     * no path was found or movement is overridden.
+     */
     boolean moveTo(Location destination, double speedModifier);
 
     /**

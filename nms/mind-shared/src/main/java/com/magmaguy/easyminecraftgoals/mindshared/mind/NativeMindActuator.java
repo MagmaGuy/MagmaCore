@@ -64,6 +64,20 @@ final class NativeMindActuator {
         return velocity.clone().multiply(MindActuator.MAX_FLIGHT_SPEED / speed);
     }
 
+    /** A speed of zero asks the body to stand still. A negative or endless one is a mistake in the script. */
+    static boolean standsStill(double speedModifier) {
+        if (!Double.isFinite(speedModifier) || speedModifier < 0.0D) {
+            throw new IllegalArgumentException("speedModifier must be finite and not negative");
+        }
+        return speedModifier == 0.0D;
+    }
+
+    private boolean standStill() {
+        body.stopMovement();
+        navigation.reset();
+        return false;
+    }
+
     private void requireSameWorld(Location location) {
         if (location.getWorld() == null || location.getWorld() != mob.getBukkitEntity().getWorld()) {
             throw new IllegalArgumentException("Mind actuator destination must be in the body's world");
@@ -84,10 +98,9 @@ final class NativeMindActuator {
             require(MindControl.MOVE);
             if (movementOverridden.getAsBoolean()) return false;
             Objects.requireNonNull(destination, "destination");
-            if (!Double.isFinite(speedModifier) || speedModifier <= 0.0D) {
-                throw new IllegalArgumentException("speedModifier must be finite and positive");
-            }
+            boolean standsStill = standsStill(speedModifier);
             requireSameWorld(destination);
+            if (standsStill) return standStill();
             boolean started = false;
             if (body.profile().locomotion() != MindBodyLocomotion.STATIONARY) {
                 // Native navigation plans nothing while a walker is airborne or a swimmer is out of water.
@@ -111,10 +124,9 @@ final class NativeMindActuator {
             require(MindControl.MOVE);
             if (movementOverridden.getAsBoolean()) return false;
             Objects.requireNonNull(destination, "destination");
-            if (!Double.isFinite(speedModifier) || speedModifier <= 0.0D) {
-                throw new IllegalArgumentException("speedModifier must be finite and positive");
-            }
+            boolean standsStill = standsStill(speedModifier);
             requireSameWorld(destination);
+            if (standsStill) return standStill();
             MindBodyLocomotion locomotion = body.profile().locomotion();
             if (locomotion == MindBodyLocomotion.STATIONARY || locomotion == MindBodyLocomotion.FLYING) return false;
             // The body control ticks the move control after the Mind, walking toward its wanted point, or swimming
@@ -134,10 +146,9 @@ final class NativeMindActuator {
             require(MindControl.MOVE);
             if (movementOverridden.getAsBoolean()) return false;
             Objects.requireNonNull(threat, "threat");
-            if (!Double.isFinite(speedModifier) || speedModifier <= 0.0D) {
-                throw new IllegalArgumentException("speedModifier must be finite and positive");
-            }
+            boolean standsStill = standsStill(speedModifier);
             requireSameWorld(threat);
+            if (standsStill) return standStill();
             if (body.profile().locomotion() == MindBodyLocomotion.STATIONARY
                     || !(mob instanceof net.minecraft.world.entity.PathfinderMob pathfinder)) return false;
             Path path = com.magmaguy.easyminecraftgoals.mindshared.flee.FleePathfinder.findPath(pathfinder, threat);

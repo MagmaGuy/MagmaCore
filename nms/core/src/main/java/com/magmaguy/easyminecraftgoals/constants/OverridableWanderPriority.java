@@ -1,5 +1,7 @@
 package com.magmaguy.easyminecraftgoals.constants;
 
+import org.bukkit.entity.EntityType;
+
 /*
  * The following enums store data about the priority level for goals & actions that will just barely not interfere with
  * default combat goals & actions. This is used to passively override the wander behavior and move entities to a specific
@@ -96,5 +98,17 @@ public enum OverridableWanderPriority {
     OverridableWanderPriority(int priority, boolean brain) {
         this.priority = priority;
         this.brain = brain;
+    }
+
+    /**
+     * The entry a leash uses for this type. A type without its own, such as one a newer Minecraft added, gets that of
+     * a zombie: a leash that is a goal, which every mob runs, whether or not it has a brain.
+     */
+    public static OverridableWanderPriority forLeash(EntityType type) {
+        try {
+            return valueOf(type.name());
+        } catch (IllegalArgumentException unlisted) {
+            return ZOMBIE;
+        }
     }
 }

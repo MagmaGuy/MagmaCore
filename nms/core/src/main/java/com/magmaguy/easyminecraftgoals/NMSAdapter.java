@@ -347,26 +347,20 @@ public abstract class NMSAdapter {
      * @param blockLocation            Location to leash to
      * @param maximumDistanceFromPoint Maximum distance before the leash is applied
      * @param maxDurationTicks         Maximum duration of the navigation resulting form the leash
-     * @return The instance of the WanderBackToPoint. Can be used in a builder pattern!
+     * @return The instance of the WanderBackToPoint. Can be used in a builder pattern! Null for an entity that is not
+     * a mob, such as an armor stand, because only mobs run goals.
      */
     @Nullable
     public AbstractWanderBackToPoint wanderBackToPoint(@NonNull LivingEntity livingEntity,
                                                        @NonNull Location blockLocation,
                                                        double maximumDistanceFromPoint,
                                                        int maxDurationTicks) {
-        OverridableWanderPriority overridableWanderPriority;
-        try {
-            overridableWanderPriority = OverridableWanderPriority.valueOf(livingEntity.getType().name());
-        } catch (Exception ex) {
-            NMSManager.pluginProvider.getLogger().warning("[EasyMinecraftPathfinding] Attempted to assign return point to entity type " + livingEntity.getType().name() + " which is not a currently accepted entity type!");
-            return null;
-        }
         return wanderBackToPoint(
                 livingEntity,
                 blockLocation,
                 maximumDistanceFromPoint,
                 maxDurationTicks,
-                overridableWanderPriority);
+                OverridableWanderPriority.forLeash(livingEntity.getType()));
     }
 
     public boolean canReach(LivingEntity livingEntity, Location location){
