@@ -129,10 +129,10 @@ public class Ray extends Shape {
         return new BoundingBox(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
-    //Children override this
+    //Children override this. A ray has no border.
     @Override
     public List<Location> getEdgeLocations() {
-        return null;
+        return new ArrayList<>();
     }
 
     //Children override this

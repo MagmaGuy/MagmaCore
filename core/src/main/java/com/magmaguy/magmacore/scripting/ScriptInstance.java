@@ -791,7 +791,8 @@ public class ScriptInstance {
             Location loc = entity.getLocation();
             World world = loc != null ? loc.getWorld() : null;
             if (world == null) return LuaValue.NIL;
-            Cuboid shape = new Cuboid(xSize, ySize, zSize, 0f, 0f, 0f, new Location(world, x, y, z));
+            // Scripts give how far the zone reaches from its center each way. A Cuboid takes whole lengths and rises.
+            Cuboid shape = new Cuboid(xSize * 2, ySize * 2, zSize * 2, 0f, 0f, 0f, new Location(world, x, y - ySize, z));
             return LuaValue.valueOf(registerZone(new ScriptZone(shape)));
         }));
 
@@ -868,7 +869,8 @@ public class ScriptInstance {
         Location loc = entity.getLocation();
         if (loc == null || loc.getWorld() == null) return;
         Collection<Player> nearby = loc.getWorld().getPlayers();
-        for (ScriptZone zone : zoneWatches.values()) {
+        // A zone hook may create or remove zones. New ones start on the next tick.
+        for (ScriptZone zone : List.copyOf(zoneWatches.values())) {
             zone.tick(nearby);
         }
     }

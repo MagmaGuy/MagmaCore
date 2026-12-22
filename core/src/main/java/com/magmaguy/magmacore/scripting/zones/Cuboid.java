@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
+/** A box centered on its location horizontally that rises from it: x and z are whole lengths, y is the height. */
 public class Cuboid extends Shape {
     private final Float x;
     private final Float y;
@@ -36,9 +37,9 @@ public class Cuboid extends Shape {
     @Override
     public boolean contains(Location position) {
         Vector localVector = position.clone().subtract(centerLocation).toVector();
-        if (Math.abs(localVector.getX()) > x) return false;
-        if (Math.abs(localVector.getY()) > y) return false;
-        return !(Math.abs(localVector.getZ()) > z);
+        if (Math.abs(localVector.getX()) > x / 2D) return false;
+        if (localVector.getY() < 0 || localVector.getY() > y) return false;
+        return !(Math.abs(localVector.getZ()) > z / 2D);
     }
 
     @Override
@@ -47,9 +48,13 @@ public class Cuboid extends Shape {
     }
 
     private BoundingBox outerBoundingBox() {
+        return boundingBox(x, y, z);
+    }
+
+    private BoundingBox boundingBox(double lengthX, double height, double lengthZ) {
         return new BoundingBox(
-                Math.floor(x / 2D + centerLocation.getBlockX()), y / 2D + centerLocation.getBlockY(), Math.floor(z / 2D + centerLocation.getBlockZ()),
-                Math.floor(-x / 2D + centerLocation.getBlockX()), centerLocation.getBlockY(), Math.floor(-z / 2D + centerLocation.getBlockZ()));
+                centerLocation.getX() - lengthX / 2D, centerLocation.getY(), centerLocation.getZ() - lengthZ / 2D,
+                centerLocation.getX() + lengthX / 2D, centerLocation.getY() + height, centerLocation.getZ() + lengthZ / 2D);
     }
 
     @Override
@@ -60,10 +65,7 @@ public class Cuboid extends Shape {
 
     @Override
     public boolean borderContains(Location position) {
-        Vector localVector = position.clone().subtract(centerLocation).toVector();
-        if (!(Math.abs(localVector.getX()) <= x / 2D && Math.abs(localVector.getX()) >= xBorder / 2D ||
-                Math.abs(localVector.getZ()) <= z / 2D && Math.abs(localVector.getZ()) >= zBorder / 2D)) return false;
-        return !(y > 0) || !(Math.abs(localVector.getY()) <= y) || !(Math.abs(localVector.getY()) >= yBorder);
+        return contains(position) && !innerCuboidContains(position);
     }
 
     @Override
@@ -71,11 +73,15 @@ public class Cuboid extends Shape {
         return contains(livingEntity) && !innerCuboidContains(livingEntity);
     }
 
+    private boolean innerCuboidContains(Location position) {
+        Vector localVector = position.clone().subtract(centerLocation).toVector();
+        return Math.abs(localVector.getX()) < xBorder / 2D
+                && localVector.getY() < yBorder
+                && Math.abs(localVector.getZ()) < zBorder / 2D;
+    }
+
     private boolean innerCuboidContains(LivingEntity livingEntity) {
-        BoundingBox boundingBox = new BoundingBox(
-                Math.floor(xBorder / 2D + centerLocation.getBlockX()), yBorder / 2D + centerLocation.getBlockY(), Math.floor(zBorder / 2D + centerLocation.getBlockZ()),
-                Math.floor(-xBorder / 2D + centerLocation.getBlockX()), centerLocation.getBlockY(), Math.floor(-zBorder / 2D + centerLocation.getBlockZ()));
-        return livingEntity.getBoundingBox().overlaps(boundingBox);
+        return livingEntity.getBoundingBox().overlaps(boundingBox(xBorder, yBorder, zBorder));
     }
 
     @Override

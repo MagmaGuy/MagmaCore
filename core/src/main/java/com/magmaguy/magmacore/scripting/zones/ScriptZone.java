@@ -30,7 +30,8 @@ public class ScriptZone {
                 }
             }
         }
-        for (UUID uuid : insidePlayers) {
+        // The callback may shut this zone down, which clears the set.
+        for (UUID uuid : List.copyOf(insidePlayers)) {
             if (!currentlyInside.contains(uuid) && onLeave != null) {
                 Player player = Bukkit.getPlayer(uuid);
                 if (player != null) onLeave.accept(player, this);
@@ -40,7 +41,10 @@ public class ScriptZone {
         insidePlayers.addAll(currentlyInside);
     }
 
+    /** Stops the zone for good. It reports nobody else, even when a callback shut it down in the middle of a tick. */
     public void shutdown() {
+        onEnter = null;
+        onLeave = null;
         insidePlayers.clear();
     }
 }

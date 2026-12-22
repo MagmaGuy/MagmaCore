@@ -18,6 +18,11 @@ public class Dome extends Sphere {
     }
 
     @Override
+    public boolean contains(LivingEntity livingEntity) {
+        return super.contains(livingEntity) && livingEntity.getLocation().getY() > centerLocation.getY() - 1;
+    }
+
+    @Override
     public boolean borderContains(Location position) {
         return super.borderContains(position) && position.getY() > centerLocation.getY() - 1;
     }

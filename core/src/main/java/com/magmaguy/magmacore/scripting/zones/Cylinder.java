@@ -70,8 +70,8 @@ public class Cylinder extends Shape {
         if (circleDistanceX <= (boundingBox.getWidthX() / 2d)) return true;
         if (circleDistanceZ <= (boundingBox.getWidthZ() / 2d)) return true;
 
-        double cornerDistanceSquared = Math.pow((circleDistanceX - boundingBox.getWidthX()) / 2D, 2) +
-                Math.pow((circleDistanceZ - boundingBox.getWidthZ()) / 2D, 2);
+        double cornerDistanceSquared = Math.pow(circleDistanceX - boundingBox.getWidthX() / 2D, 2) +
+                Math.pow(circleDistanceZ - boundingBox.getWidthZ() / 2D, 2);
 
         return cornerDistanceSquared <= radius * radius;
     }
