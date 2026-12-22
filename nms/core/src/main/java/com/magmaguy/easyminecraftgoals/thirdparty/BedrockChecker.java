@@ -32,7 +32,8 @@ public class BedrockChecker {
         if (player == null) return false;
         if (player.getUniqueId().getMostSignificantBits() == 0L) return true;
         String name = player.getName();
-        if (name != null && BEDROCK_NAME_PATTERN.matcher(name).matches()) return true;
+        // Asked for every viewer of every nameplate; hardly any name starts with the dot the pattern needs.
+        if (name != null && name.startsWith(".") && BEDROCK_NAME_PATTERN.matcher(name).matches()) return true;
         Available available = available();
         if (available.floodgate() != null && available.floodgate().isEnabled() && Floodgate.isBedrock(player)) return true;
         return available.geyser() != null && available.geyser().isEnabled() && Geyser.isBedrock(player);

@@ -18,9 +18,9 @@ import java.util.*;
 public final class StackedText {
     private static final double TEXT_HEIGHT = 0.225;
     private final Map<UUID, Viewer> viewers = new HashMap<>();
-    private List<String> lines = List.of();
+    private Rows shared = rowsOf(List.of());
     // The viewers who get lines of their own in place of the shared ones (see setLinesFor).
-    private final Map<UUID, List<String>> ownLines = new HashMap<>();
+    private final Map<UUID, Rows> ownLines = new HashMap<>();
     private float scale = 1;
     private double gap = 0.1;
     private int backgroundArgb = 0;
@@ -34,7 +34,7 @@ public final class StackedText {
     private double seatOffsetY;
 
     public synchronized void setLines(List<String> text) {
-        lines = rowsOf(text);
+        shared = rowsOf(text);
     }
 
     /**
@@ -52,15 +52,19 @@ public final class StackedText {
 
     /** The lines this viewer gets: their own if they were given any, else everyone's. */
     synchronized List<String> linesFor(UUID viewer) {
-        return ownLines.getOrDefault(viewer, lines);
+        return rowsFor(viewer).lines();
     }
 
-    private static boolean blank(List<String> rows) {
-        return rows.stream().allMatch(line -> Objects.requireNonNullElse(ChatColor.stripColor(line), "").isBlank());
+    private Rows rowsFor(UUID viewer) {
+        return ownLines.getOrDefault(viewer, shared);
+    }
+
+    /** Lines, top to bottom, that never change, and whether they show nothing but colours and spaces. */
+    private record Rows(List<String> lines, boolean blank) {
     }
 
     /** One row per line of each block, a block's colours carried from each of its lines to the next. */
-    private static List<String> rowsOf(List<String> text) {
+    private static Rows rowsOf(List<String> text) {
         List<String> normalized = new ArrayList<>();
         for (String block : text) {
             String carry = "";
@@ -70,7 +74,9 @@ public final class StackedText {
                 carry = ChatColor.getLastColors(formatted);
             }
         }
-        return List.copyOf(normalized);
+        // Every reconciliation asks this for every viewer, and stripping colours runs a regular expression.
+        boolean blank = normalized.stream().allMatch(line -> Objects.requireNonNullElse(ChatColor.stripColor(line), "").isBlank());
+        return new Rows(List.copyOf(normalized), blank);
     }
 
     public synchronized void setScale(float scale) {
@@ -148,7 +154,7 @@ public final class StackedText {
     /** Reconciles membership and current text/style without recreating unchanged rows. */
     public synchronized void syncViewers(Collection<? extends Player> candidates) {
         if (!Bukkit.isPrimaryThread()) throw new IllegalStateException("Text viewers must be reconciled on the primary thread");
-        if (removed || !visible || anchor == null || blank(lines) && ownLines.isEmpty()) {
+        if (removed || !visible || anchor == null || shared.blank() && ownLines.isEmpty()) {
             clearViewers();
             return;
         }
@@ -156,9 +162,10 @@ public final class StackedText {
         for (Player player : candidates) {
             if (player == null || !player.isOnline() || !anchor.getWorld().equals(player.getWorld())) continue;
             UUID id = player.getUniqueId();
-            List<String> lines = linesFor(id);
+            Rows rows = rowsFor(id);
             // A viewer with nothing to read has no rows; any they had are taken down with the leavers' below.
-            if (blank(lines)) continue;
+            if (rows.blank()) continue;
+            List<String> lines = rows.lines();
             wanted.add(id);
             boolean bedrock = BedrockChecker.isBedrock(player);
             // Native Bedrock name tags cannot be scaled. Keep their row spacing at native size too.
