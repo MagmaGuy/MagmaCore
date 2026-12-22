@@ -90,6 +90,13 @@ class LuaMindMemoryApiTest {
     }
 
     @Test
+    void anExplicitNilTimeToLiveMeansNone() {
+        tick("c.memory:set('count', 1, nil) c.memory.set('name', 'jelly', nil)", 10L);
+        assertEquals(List.of("1", "jelly"),
+                tick("c.report(c.memory:get('count')) c.report(c.memory:get('name'))", 1_000L));
+    }
+
+    @Test
     void anUndeclaredMemoryFailsTheCallback() {
         RuntimeException error = assertThrows(RuntimeException.class, () -> tick("c.memory:get('nope')", 10L));
         assertTrue(String.valueOf(error.getMessage()).contains("Undeclared mind memory 'nope'"), error.getMessage());

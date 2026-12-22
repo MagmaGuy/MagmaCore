@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -67,8 +66,8 @@ class LuaMindRunawayTest {
         LuaError error = assertTimeoutPreemptively(HANG, () -> assertThrows(LuaError.class,
                 () -> program.behaviors().getFirst().tick(LuaMindContextExtensionTest.context())));
         assertTrue(error.getMessage().contains("nil value"), error.getMessage());
-        assertFalse(LuaEnvironmentFactory.createGlobals().get("coroutine").isnil(),
-                "prop scripts and powers keep coroutines");
+        assertTrue(LuaEnvironmentFactory.createGlobals().get("coroutine").isnil(),
+                "prop scripts and powers run under the same budget");
     }
 
     @Test

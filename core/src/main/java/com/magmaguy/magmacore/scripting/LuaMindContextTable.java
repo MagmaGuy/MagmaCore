@@ -226,7 +226,7 @@ final class LuaMindContextTable {
                 int first = firstArgument(args, table);
                 MemoryBinding<?> binding = requireBinding(memories, args.arg(first));
                 LuaMindContextTable.set(memory, binding, args.arg(first + 1),
-                        args.narg() >= first + 2 ? args.checklong(first + 2) : null);
+                        args.arg(first + 2).isnil() ? null : args.checklong(first + 2));
                 return NIL;
             }
         });

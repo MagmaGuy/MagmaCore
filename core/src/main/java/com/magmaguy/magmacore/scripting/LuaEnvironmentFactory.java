@@ -36,6 +36,9 @@ public final class LuaEnvironmentFactory {
         Globals globals = JsePlatform.standardGlobals();
         lockStringMetatable(globals);
         globals.load(LuaExecutionBudget.debugLibrary());
+        // LuaJ runs every coroutine on its own Java thread, where the execution budget cannot see it, so a loop
+        // inside one would hang the server thread. context.scheduler is the way to spread work over time.
+        globals.set("coroutine", LuaValue.NIL);
         globals.set("debug", LuaValue.NIL);
         globals.set("dofile", LuaValue.NIL);
         globals.set("io", LuaValue.NIL);

@@ -31,14 +31,10 @@ final class LuaMindSourceReader {
     }
 
     /**
-     * The globals Mind chunks fall back to: the shared script sandbox without {@code coroutine}. LuaJ runs every
-     * coroutine on its own Java thread, where the execution budget cannot see it, so a loop inside one would hang
-     * the server thread. Prop scripts and powers keep coroutines.
+     * The globals Mind chunks fall back to: the shared script sandbox.
      */
     static Globals createGlobals() {
-        Globals globals = LuaEnvironmentFactory.createGlobals();
-        globals.set("coroutine", LuaValue.NIL);
-        return globals;
+        return LuaEnvironmentFactory.createGlobals();
     }
 
     /** Compiles one Mind source. The prototype holds no state, so any number of closures can share it. */

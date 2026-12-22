@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LuaExecutionBudgetTest {
@@ -69,6 +70,22 @@ class LuaExecutionBudgetTest {
                                 clock(LuaExecutionBudget.ClockKind.THREAD_CPU_TIME, () -> 0L))));
 
         assertTrue(error.getMessage().contains("instruction budget exceeded"));
+    }
+
+    @Test
+    void aScriptCannotEscapeTheBudgetInACoroutine() {
+        // LuaJ runs a coroutine on its own Java thread, where the budget cannot interrupt it.
+        LuaError error = assertTimeoutPreemptively(
+                Duration.ofSeconds(5),
+                () -> assertThrows(
+                        LuaError.class,
+                        () -> ScriptDefinition.validate(
+                                "coroutine.lua",
+                                new File("coroutine.lua"),
+                                "coroutine.wrap(function() while true do end end)()",
+                                PROVIDER)));
+
+        assertTrue(error.getMessage().contains("nil value"), error.getMessage());
     }
 
     @Test
