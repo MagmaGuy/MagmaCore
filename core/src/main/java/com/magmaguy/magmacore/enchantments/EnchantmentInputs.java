@@ -155,7 +155,8 @@ public final class EnchantmentInputs implements Listener {
         List<Map<String,Object>> effects = new ArrayList<>();
         for (var entry : new TreeMap<>(levels).entrySet()) {
             var resolved = EnchantmentDefinitions.resolve(entry.getKey());
-            if (resolved == null || !resolved.available()) throw new IllegalArgumentException("Unavailable enchantment " + entry.getKey());
+            // A disabled or missing enchantment does nothing; the item's other enchantments still work.
+            if (resolved == null || !resolved.available()) continue;
             var definition = resolved.definition();
             if (entry.getValue() < 1)
                 throw new IllegalArgumentException("Invalid level for " + entry.getKey());
@@ -381,7 +382,7 @@ public final class EnchantmentInputs implements Listener {
         if (!(event.getEntity() instanceof Player player) || !(event.getProjectile() instanceof Projectile projectile) || !elected()) return;
         EquipmentSlot hand = event.getHand();
         // The bow and the consumed ammunition are separate sources: a bow that cannot be captured (for example one
-        // carrying an enchantment that is no longer registered) must not silently cancel the ammunition's own effects.
+        // with a malformed enchantment record) must not silently cancel the ammunition's own effects.
         try {
             var captured = capture(player, event.getBow(), slot(hand), inventorySlot(player, hand),
                     event.shouldConsumeItem() ? event.getConsumable() : null, "", projectile.getUniqueId());
