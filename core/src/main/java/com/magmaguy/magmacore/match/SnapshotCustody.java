@@ -7,6 +7,8 @@ import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.CraftingInventory;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
@@ -18,7 +20,10 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -125,6 +130,35 @@ final class SnapshotCustody implements PlayerCustody {
         return copy;
     }
 
+    /**
+     * Puts what the player holds on the cursor, or left in a crafting grid or another open menu, back into their
+     * inventory, which is all the snapshot saves. What does not fit lands at their feet.
+     */
+    private static void stowCarried(Player player) {
+        List<ItemStack> carried = takeCarried(player);
+        // Other menus hand their inputs back as they close. The player's own grid can sit behind one of them.
+        player.closeInventory();
+        carried.addAll(takeCarried(player));
+        for (ItemStack itemStack : carried)
+            for (ItemStack excess : player.getInventory().addItem(itemStack).values())
+                player.getWorld().dropItem(player.getLocation(), excess);
+    }
+
+    /** Empties the cursor and the crafting grid the player has open, and returns what was there. */
+    private static List<ItemStack> takeCarried(Player player) {
+        List<ItemStack> carried = new ArrayList<>();
+        carried.add(player.getItemOnCursor());
+        player.setItemOnCursor(null);
+        InventoryView view = player.getOpenInventory();
+        if (view != null && view.getTopInventory() instanceof CraftingInventory crafting) {
+            ItemStack[] matrix = crafting.getMatrix();
+            carried.addAll(Arrays.asList(cloneContents(matrix)));
+            crafting.setMatrix(new ItemStack[matrix.length]);
+        }
+        carried.removeIf(itemStack -> itemStack == null || itemStack.getType().isAir());
+        return carried;
+    }
+
     /** Must be the last step before the match changes the player. */
     @Override
     public void capture(Player player) {
@@ -132,6 +166,7 @@ final class SnapshotCustody implements PlayerCustody {
         if (data.get(key, PersistentDataType.BYTE_ARRAY) != null)
             throw new IllegalStateException("Player " + player.getUniqueId() + " already has a match custody lease");
 
+        stowCarried(player);
         byte[] encoded = encode(Snapshot.capture(player));
         data.set(key, PersistentDataType.BYTE_ARRAY, encoded);
         try {
@@ -202,7 +237,11 @@ final class SnapshotCustody implements PlayerCustody {
                     + " slots, current inventory has " + currentSlotCount);
 
         player.setFlying(false);
+        // Match items the player still carries must not reach the restored inventory or the ground when the menu closes.
+        takeCarried(player);
         player.getInventory().clear();
+        player.closeInventory();
+        takeCarried(player);
         player.getInventory().setContents(cloneContents(snapshot.inventoryContents()));
         player.getInventory().setHeldItemSlot(snapshot.heldSlot());
         player.setFlySpeed(snapshot.flySpeed());
