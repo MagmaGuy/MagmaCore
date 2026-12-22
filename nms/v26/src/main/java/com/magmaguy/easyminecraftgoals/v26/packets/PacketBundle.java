@@ -1,6 +1,7 @@
 package com.magmaguy.easyminecraftgoals.v26.packets;
 
 import com.magmaguy.easyminecraftgoals.internal.AbstractPacketBundle;
+import com.magmaguy.easyminecraftgoals.internal.PlayerPackets;
 import com.magmaguy.easyminecraftgoals.v26.CraftBukkitBridge;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -29,10 +30,9 @@ public class PacketBundle implements AbstractPacketBundle {
 
     @Override
     public void send() {
-        // Group packets by player for efficiency
-        Map<Player, List<Packet<ClientGamePacketListener>>> playerPackets = new HashMap<>();
-        // The players whose packets include poses; their bundle reports when it has left the server.
-        java.util.Set<Player> posed = new java.util.HashSet<>();
+        // Group packets by player for efficiency. A player whose packets include poses gets a bundle that reports when
+        // it has left the server.
+        PlayerPackets<Packet<ClientGamePacketListener>> playerPackets = new PlayerPackets<>();
 
         for (int entryIndex = 0; entryIndex < entries.size(); entryIndex++) {
             PacketBundleEntry entry = entries.get(entryIndex);
@@ -46,21 +46,11 @@ public class PacketBundle implements AbstractPacketBundle {
             Packet<ClientGamePacketListener> clientPacket = (Packet<ClientGamePacketListener>) entry.packet();
 
             // Add to each viewer's packet list
-            List<Player> viewers = entry.viewers();
-            if (viewers instanceof RandomAccess) {
-                for (int viewerIndex = 0; viewerIndex < viewers.size(); viewerIndex++) {
-                    playerPackets.computeIfAbsent(viewers.get(viewerIndex), k -> new ArrayList<>()).add(clientPacket);
-                }
-            } else {
-                for (Player viewer : viewers) {
-                    playerPackets.computeIfAbsent(viewer, k -> new ArrayList<>()).add(clientPacket);
-                }
-            }
-            if (entry.pose()) posed.addAll(viewers);
+            playerPackets.add(clientPacket, entry.viewers(), entry.pose());
         }
 
         // Send bundles to each player, splitting into chunks of 3000 if needed.
-        playerPackets.forEach((player, packets) -> {
+        playerPackets.forEach((player, packets, poses) -> {
             if (packets.isEmpty() || player == null || !player.isOnline()) return;
 
             // Split into chunks of MAX_PACKETS_PER_BUNDLE
@@ -69,7 +59,7 @@ public class PacketBundle implements AbstractPacketBundle {
                 List<Packet<ClientGamePacketListener>> chunk = packets.subList(i, end);
 
                 ClientboundBundlePacket bundle = new ClientboundBundlePacket(new ArrayList<>(chunk));
-                sendPacketBundle(player, bundle, end == packets.size() && posed.contains(player));
+                sendPacketBundle(player, bundle, end == packets.size() && poses);
             }
         });
 

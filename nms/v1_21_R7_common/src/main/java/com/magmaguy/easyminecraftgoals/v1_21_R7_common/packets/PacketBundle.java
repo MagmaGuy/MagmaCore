@@ -1,6 +1,7 @@
 package com.magmaguy.easyminecraftgoals.v1_21_R7_common.packets;
 
 import com.magmaguy.easyminecraftgoals.internal.AbstractPacketBundle;
+import com.magmaguy.easyminecraftgoals.internal.PlayerPackets;
 import com.magmaguy.easyminecraftgoals.thirdparty.BedrockChecker;
 import com.magmaguy.easyminecraftgoals.v1_21_R7_common.CraftBukkitBridge;
 import net.minecraft.network.protocol.Packet;
@@ -30,10 +31,9 @@ public class PacketBundle implements AbstractPacketBundle {
 
     @Override
     public void send() {
-        // Group packets by player for efficiency
-        Map<Player, List<Packet<ClientGamePacketListener>>> playerPackets = new HashMap<>();
-        // The players whose packets include poses; their bundle reports when it has left the server.
-        java.util.Set<Player> posed = new java.util.HashSet<>();
+        // Group packets by player for efficiency. A player whose packets include poses gets a bundle that reports when
+        // it has left the server.
+        PlayerPackets<Packet<ClientGamePacketListener>> playerPackets = new PlayerPackets<>();
 
         for (PacketBundleEntry entry : entries) {
             // Skip if no viewers
@@ -46,10 +46,7 @@ public class PacketBundle implements AbstractPacketBundle {
             Packet<ClientGamePacketListener> clientPacket = (Packet<ClientGamePacketListener>) entry.packet();
 
             // Add to each viewer's packet list
-            for (Player viewer : entry.viewers()) {
-                playerPackets.computeIfAbsent(viewer, k -> new ArrayList<>()).add(clientPacket);
-            }
-            if (entry.pose()) posed.addAll(entry.viewers());
+            playerPackets.add(clientPacket, entry.viewers(), entry.pose());
         }
 
         // Send bundles to each player, splitting into chunks of 3000 if needed.
@@ -64,7 +61,7 @@ public class PacketBundle implements AbstractPacketBundle {
         // entity is destroyed and respawned (the "move away and back to fix it"
         // symptom). Sending un-bundled gives Geyser one packet at a time, in
         // order, on the same single Netty flush.
-        playerPackets.forEach((player, packets) -> {
+        playerPackets.forEach((player, packets, poses) -> {
             if (packets.isEmpty() || player == null || !player.isOnline()) return;
 
             if (BedrockChecker.isBedrock(player)) {
@@ -81,7 +78,7 @@ public class PacketBundle implements AbstractPacketBundle {
 
                 // In order: a model's admission puts each display's spawn before its data and its seat.
                 ClientboundBundlePacket bundle = new ClientboundBundlePacket(new ArrayList<>(chunk));
-                sendPacketBundle(player, bundle, end == packets.size() && posed.contains(player));
+                sendPacketBundle(player, bundle, end == packets.size() && poses);
             }
         });
     }
