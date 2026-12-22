@@ -172,6 +172,7 @@ public class SetupMenu {
 
     // Only resume after a pack action. A normal close starts fresh. Store no menu or pack references.
     private void rememberPosition() {
+        if (spec == null) return;
         new Position(currentPage, categoryName(), status).remember(player, ownerPlugin, 300_000);
     }
 
@@ -374,8 +375,7 @@ public class SetupMenu {
         for (int i = start; i < Math.min(start + PAGE_SIZE, visible.size()); i++) {
             var pack = visible.get(i);
             int slot = 9 + i - start;
-            if (spec == null) control(slot, pack);
-            else put(slot, packIcon(pack), () -> select(pack, slot));
+            put(slot, packIcon(pack), () -> select(pack, slot));
         }
     }
 
@@ -467,7 +467,8 @@ public class SetupMenu {
     }
 
     private boolean permitted() {
-        if (player.hasPermission(spec.setupPermission()) || player.hasPermission(spec.adminPermission())) return true;
+        // A menu without a plugin spec leaves permissions to whoever opened it.
+        if (spec == null || player.hasPermission(spec.setupPermission()) || player.hasPermission(spec.adminPermission())) return true;
         player.closeInventory();
         return false;
     }

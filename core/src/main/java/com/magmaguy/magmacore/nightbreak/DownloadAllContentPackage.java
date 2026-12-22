@@ -91,5 +91,6 @@ public class DownloadAllContentPackage<T extends NightbreakManagedContent> exten
     @Override protected void doUninstall(Player player) { }
     @Override protected void doDownload(Player player) { }
     @Override protected void doShowAccessInfo(Player player) { }
+    @Override protected boolean canDisable() { return false; }
     @Override protected ContentState getContentState() { return ContentState.INSTALLED; }
 }

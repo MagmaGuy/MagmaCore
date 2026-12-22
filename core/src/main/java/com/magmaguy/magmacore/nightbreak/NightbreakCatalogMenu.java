@@ -306,6 +306,7 @@ public final class NightbreakCatalogMenu {
         @Override protected void doUninstall(Player player) { }
         @Override protected void doDownload(Player player) { }
         @Override protected void doShowAccessInfo(Player player) { }
+        @Override protected boolean canDisable() { return false; }
         @Override protected ContentState getContentState() {
             return NightbreakPluginCatalog.isInstalled(entry) ? ContentState.INSTALLED : ContentState.NOT_DOWNLOADED;
         }
