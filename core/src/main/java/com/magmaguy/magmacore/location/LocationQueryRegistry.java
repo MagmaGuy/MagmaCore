@@ -44,7 +44,7 @@ public final class LocationQueryRegistry {
     private static final Map<String, Plugin> failedBuiltInAttempts =
             new ConcurrentHashMap<>();
     private static final AtomicBoolean warnedNoDungeonLocators = new AtomicBoolean(false);
-    private static final AtomicBoolean warnedNoProtectionProviders = new AtomicBoolean(false);
+    private static final AtomicBoolean loggedNoProtectionProviders = new AtomicBoolean(false);
     private static final java.util.Set<RegionProtectionProvider> warnedProtectionFailures =
             java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
 
@@ -87,12 +87,13 @@ public final class LocationQueryRegistry {
         // dungeons, so providers must explicitly advertise the dungeon kind.
         if (LocationOwnership.hasKind(location, "dungeon")) return true;
 
-        if (dungeonLocators.isEmpty()
+        // Without EliteMobs there are no dungeons to find, and nothing to report.
+        if (dungeonLocators.isEmpty() && !warnedNoDungeonLocators.get()
+                && isPluginEnabled("EliteMobs")
                 && Bukkit.getServicesManager().getRegistrations(java.util.function.Predicate.class).isEmpty()
                 && warnedNoDungeonLocators.compareAndSet(false, true)) {
-            Logger.warn("is_in_dungeon called but no dungeon locators or LocationOwnership "
-                    + "providers are registered. If EliteMobs is installed, ensure it is up to "
-                    + "date and loaded before this query.");
+            Logger.warn("EliteMobs is installed but has not registered its dungeons, so no location counts as "
+                    + "inside one. Update EliteMobs if this message returns after a restart.");
         }
         return false;
     }
@@ -122,13 +123,9 @@ public final class LocationQueryRegistry {
         // own a location without protecting it (sandbox dungeons, build zones).
         if (LocationOwnership.anyProtectedOwnerAt(location)) return true;
 
-        if (protectionProviders.isEmpty()
-                && Bukkit.getServicesManager().getRegistrations(java.util.function.Predicate.class).isEmpty()
-                && warnedNoProtectionProviders.compareAndSet(false, true)) {
-            Logger.warn("is_protected called but no protection providers or LocationOwnership "
-                    + "owners are registered. Install WorldGuard / GriefPrevention or have a "
-                    + "content plugin register via LocationOwnership for this check to work.");
-        }
+        if (protectionProviders.isEmpty() && !loggedNoProtectionProviders.get()
+                && Bukkit.getServicesManager().getRegistrations(java.util.function.Predicate.class).isEmpty())
+            logNoProtectionProviders();
         return false;
     }
 
@@ -179,8 +176,7 @@ public final class LocationQueryRegistry {
             boolean wgInstalled = isPluginEnabled("WorldGuard");
             boolean gpInstalled = isPluginEnabled("GriefPrevention");
             if (!wgInstalled && !gpInstalled) {
-                Logger.warn("No protection providers registered — WorldGuard and GriefPrevention "
-                        + "are both absent. em.location.is_protected() will always return false.");
+                logNoProtectionProviders();
             } else {
                 Logger.warn("No protection providers registered despite "
                         + (wgInstalled ? "WorldGuard" : "")
@@ -192,6 +188,12 @@ public final class LocationQueryRegistry {
         }
     }
 
+    /** Normal on a server without a protection plugin, so it is no warning. */
+    private static void logNoProtectionProviders() {
+        if (loggedNoProtectionProviders.compareAndSet(false, true))
+            Logger.info("WorldGuard and GriefPrevention are not installed, so there are no protected regions to check.");
+    }
+
     public static void shutdown() {
         dungeonLocators.clear();
         protectionProviders.clear();
@@ -199,7 +201,7 @@ public final class LocationQueryRegistry {
         builtInProtectionProviders.clear();
         failedBuiltInAttempts.clear();
         warnedNoDungeonLocators.set(false);
-        warnedNoProtectionProviders.set(false);
+        loggedNoProtectionProviders.set(false);
     }
 
     private static void ensureBuiltInProtectionProviders() {
