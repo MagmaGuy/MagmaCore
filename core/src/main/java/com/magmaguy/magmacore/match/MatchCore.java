@@ -85,7 +85,8 @@ public final class MatchCore {
      */
     public static void sweepLeftoverWorlds() {
         LeftoverWorlds.sweep(plugin().getName(), WorldFolderResolver.listAllWorldNames(),
-                name -> WorldFolderResolver.resolve(name).toPath(),
+                name -> LeftoverWorlds.markedFolder(WorldFolderResolver.modernFolder(name),
+                        WorldFolderResolver.legacyFolder(name)),
                 name -> Bukkit.getWorld(name) != null,
                 WorldFolderResolver::deleteAllLayouts);
     }

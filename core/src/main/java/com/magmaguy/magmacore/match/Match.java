@@ -40,6 +40,8 @@ public abstract class Match {
     private boolean resetting;
     final Map<Block, ReviveBanner> reviveBanners = new HashMap<>();
     private final Set<UUID> startingRoster = new LinkedHashSet<>();
+    private final Map<World, Double> openingBorders = new HashMap<>();
+    private boolean borderReported;
     private MatchWatchdog watchdog;
     private BukkitTask countdownTask;
     private BukkitTask destroyTask;
@@ -61,6 +63,10 @@ public abstract class Match {
             return false;
         }
         open = true;
+        guard("reading the world borders", () -> {
+            for (World world : settings.getSpace().worlds())
+                if (world.getWorldBorder() != null) openingBorders.put(world, world.getWorldBorder().getSize());
+        });
         MatchCore.register(this);
         watchdog = MatchWatchdog.start(this);
         return true;
@@ -75,7 +81,7 @@ public abstract class Match {
         if (getActivePlayers().size() < settings.getMinPlayers()) {
             for (MatchPlayer participant : participants)
                 Feedback.message(participant.getPlayer(), settings.getMessages().getNotEnoughPlayers(),
-                        "$amount", settings.getMinPlayers());
+                        "$amount", settings.getMinPlayers(), "$count", settings.getMinPlayers());
             return StartResult.NOT_ENOUGH_PLAYERS;
         }
         if (!guard("startAttempt", () -> settings.getApi().startAttempt(this), false)) return StartResult.VETOED;
@@ -101,8 +107,9 @@ public abstract class Match {
         try {
             onStart();
         } catch (RuntimeException | LinkageError failure) {
-            // A failed start must not leave a half-started match behind.
+            // A failed start must not leave a half-started match behind, nor count anyone as having played.
             Logger.warn("Match " + runtimeId + ": onStart failed, destroying the match: " + failure);
+            startingRoster.clear();
             destroy();
             return;
         }
@@ -239,6 +246,18 @@ public abstract class Match {
             Logger.warn("Match " + runtimeId + ": " + player.getName() + " is still inside the match space at "
                     + MatchMovement.describe(player.getLocation()) + ": " + MatchMovement.refusal(player, spawn) + ".");
         });
+    }
+
+    /**
+     * Whether border damage in this world is worth reporting: once per match, and not when the border changed size
+     * since the match opened, which means the match uses it on purpose.
+     */
+    final boolean reportsBorderDamage(World world) {
+        if (borderReported || world == null) return false;
+        Double opening = openingBorders.get(world);
+        if (opening != null && opening != world.getWorldBorder().getSize()) return false;
+        borderReported = true;
+        return true;
     }
 
     static double maxHealth(Player player) {
@@ -442,7 +461,7 @@ public abstract class Match {
         return settings;
     }
 
-    /** The active players when the match went ongoing. */
+    /** The active players when the match went ongoing. Empty before that, and when {@link #onStart} failed. */
     public final Set<UUID> getStartingRoster() {
         return Set.copyOf(startingRoster);
     }

@@ -5,6 +5,8 @@ import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 
 /** Records hook calls as "hook:detail" strings. Fields let tests steer hooks. */
@@ -17,6 +19,7 @@ class TestMatch extends Match {
     Throwable throwOnStart;
     RuntimeException throwOnLeave;
     Boolean participantDuringOnLeave;
+    Set<UUID> rosterDuringOnLeave;
     boolean declineAutomaticEnds;
     boolean refuseAll;
     Location startOverride;
@@ -112,6 +115,7 @@ class TestMatch extends Match {
     protected void onLeave(MatchPlayer player, LeaveReason reason) {
         hooks.add("onLeave:" + player.getPlayer().getName() + ":" + reason);
         participantDuringOnLeave = getMatchPlayer(player.getPlayer()) != null;
+        rosterDuringOnLeave = getStartingRoster();
         if (throwOnLeave != null) throw throwOnLeave;
     }
 

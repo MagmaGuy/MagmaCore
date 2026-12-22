@@ -30,6 +30,19 @@ class LeftoverWorldsTest extends MatchTestSupport {
         assertEquals(List.of("mine"), deleted);
     }
 
+    // A world that crashed before its first save has no Paper metadata, which is how the modern layout is recognised.
+    @Test
+    void theMarkedFolderIsFoundInEitherLayout() throws IOException {
+        Path modern = Files.createDirectories(container.resolve("world/dimensions/minecraft/mine"));
+        Path legacy = container.resolve("mine");
+        assertNull(LeftoverWorlds.markedFolder(modern, legacy));
+        LeftoverWorlds.writeMarker(modern, "MatchTest", "mine");
+        assertEquals(modern, LeftoverWorlds.markedFolder(modern, legacy));
+        Files.delete(modern.resolve(LeftoverWorlds.MARKER_FILE));
+        LeftoverWorlds.writeMarker(Files.createDirectories(legacy), "MatchTest", "mine");
+        assertEquals(legacy, LeftoverWorlds.markedFolder(modern, legacy));
+    }
+
     @Test
     void markerNamesTheOwner() throws IOException {
         Path folder = Files.createDirectories(container.resolve("w"));

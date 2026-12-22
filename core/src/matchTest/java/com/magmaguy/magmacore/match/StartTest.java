@@ -21,6 +21,16 @@ class StartTest extends MatchTestSupport {
     }
 
     @Test
+    void theNotEnoughPlayersMessageTakesTheSamePlaceholderAsTheOthers() {
+        TestMatch match = openMatch(settings -> settings.players(2, 4).messages(MatchMessages.none().toBuilder()
+                .notEnoughPlayers("Needs $count players ($amount).").build()));
+        var alex = player("Alex");
+        match.admit(List.of(alex));
+        match.start();
+        assertEquals("Needs 2 players (2).", alex.nextMessage());
+    }
+
+    @Test
     void countdownRunsThreeSecondsThenStarts() {
         TestMatch match = openMatch(settings -> settings.players(2, 4));
         var group = List.of(player("Alex"), player("Bea"));
@@ -97,6 +107,16 @@ class StartTest extends MatchTestSupport {
         match.admit(List.of(player("Alex")));
         assertEquals(MatchPhase.DESTROYED, match.getPhase());
         assertFalse(api.events.contains("started"));
+        assertEquals(Set.of(), match.rosterDuringOnLeave, "nobody played a match that never started");
+    }
+
+    @Test
+    void aStartedMatchStillNamesItsPlayersAsTheyLeave() {
+        TestMatch match = openMatch(settings -> settings.countdownSeconds(0));
+        var alex = player("Alex");
+        match.admit(List.of(alex));
+        match.destroy();
+        assertEquals(Set.of(alex.getUniqueId()), match.rosterDuringOnLeave);
     }
 
     // Plugin jars built against a different version of a dependency fail with a LinkageError.

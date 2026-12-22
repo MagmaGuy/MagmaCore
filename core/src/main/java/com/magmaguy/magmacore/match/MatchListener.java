@@ -51,7 +51,7 @@ final class MatchListener implements Listener {
 
         // Border damage inside a match almost always means the world was copied without its
         // border data, which reads as "the match closes the moment players walk in".
-        if (event.getCause() == EntityDamageEvent.DamageCause.WORLD_BORDER) {
+        if (event.getCause() == EntityDamageEvent.DamageCause.WORLD_BORDER && match.reportsBorderDamage(player.getWorld())) {
             Location location = player.getLocation();
             Logger.warn("Player " + player.getName() + " took WORLD_BORDER damage inside match world '"
                     + (location.getWorld() != null ? location.getWorld().getName() : "?") + "' at "

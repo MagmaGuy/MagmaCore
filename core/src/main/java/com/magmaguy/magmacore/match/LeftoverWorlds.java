@@ -50,6 +50,12 @@ final class LeftoverWorlds {
         }
     }
 
+    /** The folder of a world that carries a marker, whichever storage layout it uses, or null. */
+    static Path markedFolder(Path modern, Path legacy) {
+        if (Files.isRegularFile(modern.resolve(MARKER_FILE))) return modern;
+        return Files.isRegularFile(legacy.resolve(MARKER_FILE)) ? legacy : null;
+    }
+
     static void sweep(String pluginName, Iterable<String> worldNames, Function<String, Path> folderOf,
                       Predicate<String> loaded, Consumer<String> delete) {
         for (String name : worldNames) {
