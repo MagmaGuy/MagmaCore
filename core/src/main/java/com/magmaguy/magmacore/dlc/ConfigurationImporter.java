@@ -7,7 +7,6 @@ import com.magmaguy.magmacore.events.ModelInstallationEvent;
 import com.magmaguy.magmacore.util.Logger;
 import com.magmaguy.magmacore.util.WorldFolderResolver;
 import com.magmaguy.magmacore.util.ZipFile;
-import org.apache.commons.io.FileUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -40,6 +39,7 @@ public class ConfigurationImporter {
     private static final int WINDOWS_ACCESS_RETRY_ATTEMPTS = 5;
     private static final long WINDOWS_ACCESS_RETRY_BASE_DELAY_MILLIS = 25L;
     private static final long SYNC_WORLD_UNLOAD_POLL_MILLIS = 25L;
+    private static final String IMPORTED_MODELS_FOLDER = "imported";
     private final JavaPlugin ownerPlugin;
     private final Path eliteMobsPath;
     private final Path extractioncraftPath;
@@ -576,7 +576,7 @@ public class ConfigurationImporter {
             if (zippedFile.getName().endsWith(".zip")) {
                 importFile(zippedFile, true);
             } else if (pluginPlatform == PluginPlatform.FREEMINECRAFTMODELS && zippedFile.getName().endsWith(".bbmodel")) {
-                processBbmodel(zippedFile);
+                importBbmodel(zippedFile);
             } else if (zippedFile.isDirectory()) {
                 boolean incorrectlyUnzippedFolder = false;
                 File[] children;
@@ -1344,17 +1344,35 @@ public class ConfigurationImporter {
         }
     }
 
-    private void processBbmodel(File bbmodelFile) {
-        Gson readerGson = new Gson();
-        Reader reader;
+    /** A damaged model must not stop the import, and with it the startup of the plugin. */
+    private void importBbmodel(File bbmodelFile) {
         try {
-            reader = Files.newBufferedReader(bbmodelFile.getCanonicalFile().toPath());
-        } catch (Exception ex) {
-            Logger.warn("Failed to read file " + bbmodelFile.getAbsolutePath());
+            processBbmodel(bbmodelFile);
+        } catch (IOException | RuntimeException exception) {
+            Logger.warn("Failed to import " + bbmodelFile.getPath() + ": " + exception
+                    + ". It was skipped. Save it again from Blockbench, or remove it.");
             return;
         }
+        // The converted model drops what only Blockbench needs, so the source is kept. Left where it was, it would be
+        // converted again on every start and count as an import that is still waiting.
+        Path source = bbmodelFile.toPath();
+        Path kept = source.resolveSibling(IMPORTED_MODELS_FOLDER).resolve(source.getFileName());
+        try {
+            Files.createDirectories(kept.getParent());
+            Files.move(source, kept, StandardCopyOption.REPLACE_EXISTING);
+            Logger.info("Imported " + source.getFileName() + ". Its source is now " + kept + ".");
+        } catch (IOException exception) {
+            Logger.warn("Imported " + source.getFileName() + ", but could not move it to " + kept + ": " + exception);
+        }
+    }
 
-        Map<?, ?> jsonMap = readerGson.fromJson(reader, Map.class);
+    private void processBbmodel(File bbmodelFile) throws IOException {
+        Gson readerGson = new Gson();
+        Map<?, ?> jsonMap;
+        try (Reader reader = Files.newBufferedReader(bbmodelFile.getCanonicalFile().toPath())) {
+            jsonMap = readerGson.fromJson(reader, Map.class);
+        }
+        if (jsonMap == null) throw new IOException("the file is empty");
 
         // Detect version and merge groups with outliner
         int blockBenchVersion = detectVersion(jsonMap);
@@ -1400,13 +1418,9 @@ public class ConfigurationImporter {
             pathName = sb.toString();
         }
 
-        try {
-            FileUtils.writeStringToFile(new File(pathName), writerGson.toJson(minifiedMap), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            Logger.warn("Failed to generate the minified file!");
-            e.printStackTrace();
-            throw new RuntimeException(e);
-        }
+        Path target = Path.of(pathName);
+        Files.createDirectories(target.getParent());
+        Files.writeString(target, writerGson.toJson(minifiedMap));
     }
 
     /**

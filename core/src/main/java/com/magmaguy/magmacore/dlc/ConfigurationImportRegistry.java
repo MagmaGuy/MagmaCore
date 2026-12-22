@@ -17,14 +17,16 @@ import java.util.function.Function;
 final class ConfigurationImportRegistry {
 
     /**
-     * Resolves the FMM models folder, preferring the legacy "Models" name if it
-     * already exists on disk, otherwise using lowercase "models".
+     * Resolves the models folder FMM reads: lowercase "models" when it exists, otherwise the
+     * legacy "Models" of an old install on a case-sensitive file system.
      */
     static Path resolveFmmModelsFolder(ConfigurationImporter importer) {
         Path fmmPath = importer.getFreeMinecraftModelsPath();
+        Path canonical = fmmPath.resolve("models");
+        if (canonical.toFile().exists()) return canonical;
         File legacy = fmmPath.resolve("Models").toFile();
         if (legacy.exists()) return legacy.toPath();
-        return fmmPath.resolve("models");
+        return canonical;
     }
     private static final Map<ConfigurationImporter.PluginPlatform, Map<String, Function<ConfigurationImporter, Path>>> platformResolvers =
             new EnumMap<>(ConfigurationImporter.PluginPlatform.class);
