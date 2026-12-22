@@ -1,5 +1,7 @@
 package com.magmaguy.magmacore.initialization;
 
+import com.magmaguy.magmacore.nightbreak.NightbreakSetup;
+import com.magmaguy.magmacore.nightbreak.NightbreakStartupProgress;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.boss.BarColor;
@@ -47,7 +49,6 @@ public class PluginInitializationProgressBar {
     }
 
     private static void install(ProgressBarData replacement, boolean force) {
-        if (com.magmaguy.magmacore.nightbreak.NightbreakSetup.coordinatingStartup(replacement.plugin)) return;
         String pluginName = replacement.plugin.getName();
         ProgressBarData previous;
         while (true) {
@@ -118,6 +119,7 @@ public class PluginInitializationProgressBar {
         private final String permission;
         private final int totalSteps;
         private int currentStep;
+        private NightbreakStartupProgress startup;
         private BossBar bossBar;
         private Listener listener;
         private boolean completed;
@@ -139,6 +141,11 @@ public class PluginInitializationProgressBar {
         private synchronized void start() {
             if (completed) return;
             currentStep = 0;
+            startup = NightbreakSetup.startupProgress(plugin);
+            if (startup != null) {
+                startup.start(displayName, permission, totalSteps);
+                return;
+            }
             bossBar = Bukkit.createBossBar(
                     ChatColor.GREEN + "" + ChatColor.BOLD + displayName + ChatColor.WHITE + " ▸ Initializing...",
                     BarColor.GREEN,
@@ -174,9 +181,15 @@ public class PluginInitializationProgressBar {
         }
 
         private void update(String description, double progress) {
+            int step = currentStep;
             Runnable task = () -> {
                 synchronized (ProgressBarData.this) {
-                    if (completed || bossBar == null) return;
+                    if (completed) return;
+                    if (startup != null) {
+                        startup.update(description, step);
+                        return;
+                    }
+                    if (bossBar == null) return;
                     bossBar.setTitle(ChatColor.GREEN + "" + ChatColor.BOLD + displayName + ChatColor.WHITE + " ▸ " + ChatColor.YELLOW + description);
                     bossBar.setProgress(progress);
                 }
@@ -191,6 +204,10 @@ public class PluginInitializationProgressBar {
         private synchronized void complete() {
             if (completed) return;
             completed = true;
+            if (startup != null) {
+                startup.complete();
+                startup = null;
+            }
             if (bossBar != null) {
                 bossBar.removeAll();
                 bossBar = null;

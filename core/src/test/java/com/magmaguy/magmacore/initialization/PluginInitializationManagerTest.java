@@ -2,6 +2,8 @@ package com.magmaguy.magmacore.initialization;
 
 import com.magmaguy.magmacore.MagmaCore;
 import com.magmaguy.magmacore.command.CommandManager;
+import com.magmaguy.magmacore.nightbreak.NightbreakSetup;
+import com.magmaguy.magmacore.nightbreak.NightbreakStartupProgress;
 import org.bukkit.Bukkit;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
@@ -37,11 +39,13 @@ import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -49,6 +53,38 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PluginInitializationManagerTest {
+    @Test
+    void coordinatedStartupDropsQueuedProgressAfterFailure() {
+        try (Harness harness = new Harness(false);
+             var setup = mockStatic(NightbreakSetup.class)) {
+            var shared = mock(NightbreakStartupProgress.class);
+            setup.when(() -> NightbreakSetup.startupProgress(harness.plugin)).thenReturn(shared);
+            Queue<Runnable> main = new ArrayDeque<>();
+            doAnswer(invocation -> {
+                main.add(invocation.getArgument(1));
+                return harness.task;
+            }).when(harness.scheduler).runTask(eq(harness.plugin), any(Runnable.class));
+            PluginInitializationManager.run(harness.plugin, harness.config(List.of()), context -> {
+                context.step("Preparing");
+                context.step("Loading");
+                throw new IllegalStateException("async failed");
+            }, ignored -> {}, () -> {}, ignored -> {});
+            verify(shared).start("Test", "test.admin", 2);
+            harness.bukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
+            harness.asyncTasks.remove().run();
+            verify(shared, never()).update(anyString(), anyInt());
+            harness.bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            main.remove().run();
+            verify(shared).update("Preparing", 1);
+            Runnable delayed = main.remove();
+            main.remove().run();
+            assertEquals(PluginInitializationState.FAILED, PluginInitializationManager.getState(harness.pluginName));
+            verify(shared).complete();
+            delayed.run();
+            verify(shared, never()).update("Loading", 2);
+        }
+    }
+
     @Test
     void clearedCommandsExplainTheReloadUntilRegistrationFinishes() {
         try (Harness harness = new Harness(false);

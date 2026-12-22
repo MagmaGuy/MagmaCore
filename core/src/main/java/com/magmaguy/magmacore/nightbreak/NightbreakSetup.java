@@ -37,6 +37,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
     private final String slug;
     private final String generation = UUID.randomUUID().toString();
     private final SetupWizard wizard;
+    private final NightbreakStartupProgress startup;
     private Map<String, Boolean> packTiers;
 
     /** Only the Java pack sender knows whether this viewer actually received the menu textures. */
@@ -130,6 +131,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
     private NightbreakSetup(JavaPlugin plugin, String slug) {
         this.plugin = plugin;
         this.slug = slug;
+        startup = new NightbreakStartupProgress(slug);
         wizard = new SetupWizard(plugin);
     }
 
@@ -149,6 +151,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
 
     public static void stop(JavaPlugin plugin) {
         if (local == null || local.plugin != plugin) return;
+        local.startup.complete();
         if (local.slug.equals("resourcepackmanager"))
             for (Player player : Bukkit.getOnlinePlayers()) player.removeMetadata(VANILLA_ICONS, plugin);
         Bukkit.getServicesManager().unregister(local);
@@ -183,11 +186,15 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         return local != null;
     }
 
-    /** Keep startup quiet. A live import retains the existing spec, while a
+    /** A live import retains the existing spec, while a
      * full reload registers its requester before starting the new instance. */
     public static boolean coordinatingStartup(JavaPlugin plugin) {
         return local != null && local.plugin == plugin && local.spec == null
                 && !NightbreakPluginStateRegistry.hasPendingReload(plugin);
+    }
+
+    public static NightbreakStartupProgress startupProgress(JavaPlugin plugin) {
+        return coordinatingStartup(plugin) ? local.startup : null;
     }
 
     public static void contribute(BooleanSupplier done, Consumer<String> finish) {
@@ -253,8 +260,12 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
         }
     }
 
-    @SuppressWarnings("unchecked")
     static List<Peer> peers() {
+        return services().stream().filter(peer -> PROTOCOL.equals(peer.call(null, "protocol"))).toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    static List<Peer> services() {
         var peers = new TreeMap<String, Peer>();
         for (var plugin : Bukkit.getPluginManager().getPlugins()) {
             if (!plugin.isEnabled()) continue;
@@ -264,8 +275,7 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
                 if (!registration.getService().getName().endsWith(".nightbreak.NightbreakSetup")
                         || registration.getPlugin() != plugin
                         || !(registration.getProvider() instanceof BiFunction<?, ?, ?> provider)) continue;
-                Peer peer = new Peer(slug, (BiFunction<Player, List<String>, Object>) provider);
-                if (PROTOCOL.equals(peer.call(null, "protocol"))) peers.put(slug, peer);
+                peers.put(slug, new Peer(slug, (BiFunction<Player, List<String>, Object>) provider));
             }
         }
         return List.copyOf(peers.values());
@@ -409,7 +419,10 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
 
     @Override
     public Object apply(Player player, List<String> request) {
-        if (local != this || !ready()) return null;
+        if (local != this) return null;
+        // Only progress can be shared before the plugin's commands and setup are ready.
+        if (NightbreakStartupProgress.PROTOCOL.equals(request.getFirst())) return startup.presenter();
+        if (!ready()) return null;
         return switch (request.getFirst()) {
             case "protocol" -> PROTOCOL;
             case "rejectedTokenRevision" -> NightbreakAccount.rejectedTokenRevision();
@@ -555,11 +568,13 @@ public final class NightbreakSetup implements Listener, BiFunction<Player, List<
 
     @EventHandler
     public void join(PlayerJoinEvent event) {
+        startup.join(event.getPlayer());
         schedule(event.getPlayer(), 60);
     }
 
     @EventHandler
     public void quit(PlayerQuitEvent event) {
+        startup.quit(event.getPlayer());
         event.getPlayer().removeMetadata(INVITED, plugin);
         event.getPlayer().removeMetadata(UPDATES_SHOWN, plugin);
         event.getPlayer().removeMetadata(LINK, plugin);
